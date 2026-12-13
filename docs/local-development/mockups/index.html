@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RamaMETube mockup</title>
+<style>
+  :root {
+    --bg:#fafafa; --surface:#ffffff; --text:#111; --muted:#666; --line:#e2e2e2;
+    --accent:#e53935; --chip:#f0f0f0; --note:#fff7d6; --memo:#e3f2fd; --journal:#f3e5f5; --photo:#e8f5e9;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg:#0f0f0f; --surface:#181818; --text:#f1f1f1; --muted:#aaa; --line:#303030;
+      --accent:#ff5a50; --chip:#272727; --note:#3a3420; --memo:#1c2a38; --journal:#2f2236; --photo:#1e3022;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--text); }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor:pointer; background:var(--chip); border:1px solid var(--line); border-radius:8px; padding:6px 12px; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button.active { outline:2px solid var(--accent); }
+  input[type=text], input[type=password], input[type=email], textarea, select {
+    background:var(--surface); border:1px solid var(--line); border-radius:8px; padding:8px 10px; width:100%;
+  }
+  header { position:sticky; top:0; z-index:5; display:flex; gap:12px; align-items:center; padding:10px 16px;
+           background:var(--surface); border-bottom:1px solid var(--line); }
+  header .logo { font-weight:700; color:var(--accent); cursor:pointer; white-space:nowrap; }
+  header input { max-width:420px; }
+  header .spacer { flex:1; }
+  main { max-width:1200px; margin:0 auto; padding:16px; }
+  .hidden { display:none !important; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .muted { color:var(--muted); font-size:.9em; }
+
+  /* login */
+  .login { max-width:360px; margin:8vh auto; background:var(--surface); border:1px solid var(--line);
+           border-radius:14px; padding:24px; display:grid; gap:12px; text-align:center; }
+  .login h1 { margin:0; color:var(--accent); }
+
+  /* grid */
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:16px; margin-top:16px; }
+  .card { cursor:pointer; }
+  .thumb { aspect-ratio:16/9; border-radius:10px; position:relative; display:grid; place-items:center;
+           font-size:2rem; color:#fff; overflow:hidden; }
+  .thumb .dur { position:absolute; right:6px; bottom:6px; font-size:.75rem; background:rgba(0,0,0,.75); padding:1px 6px; border-radius:4px; }
+  .thumb .bar { position:absolute; left:0; bottom:0; height:4px; background:var(--accent); }
+  .card h3 { margin:8px 0 2px; font-size:1rem; }
+
+  /* upload */
+  .drop { border:2px dashed var(--line); border-radius:12px; padding:40px; text-align:center; margin:12px 0; }
+  .progress { height:8px; background:var(--chip); border-radius:99px; overflow:hidden; }
+  .progress > div { height:100%; background:var(--accent); width:0; transition:width .2s; }
+
+  /* player */
+  .layout { display:grid; grid-template-columns:1fr 280px; gap:16px; }
+  @media (max-width:860px) { .layout { grid-template-columns:1fr; } }
+  .screen { aspect-ratio:16/9; border-radius:12px; display:grid; place-items:center; color:#fff; font-size:3rem; }
+  .scrub { position:relative; margin:10px 0 2px; }
+  .scrub input { width:100%; accent-color:var(--accent); }
+  .markers { position:relative; height:12px; }
+  .marker { position:absolute; top:0; transform:translateX(-50%); font-size:.7rem; color:var(--accent); cursor:pointer; }
+  .side .item { display:flex; gap:8px; margin-bottom:10px; cursor:pointer; }
+  .side .mini { width:96px; aspect-ratio:16/9; border-radius:6px; flex:none; }
+
+  /* canvas */
+  .canvas { margin-top:20px; background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .canvas-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:12px; margin-top:12px; }
+  .art { border-radius:10px; padding:10px; border:1px solid var(--line); }
+  .art.note { background:var(--note); } .art.memo { background:var(--memo); }
+  .art.journal { background:var(--journal); } .art.photo_card { background:var(--photo); }
+  .art .ts { color:var(--accent); cursor:pointer; font-size:.85rem; }
+  .art .pic { aspect-ratio:4/3; border-radius:6px; margin:6px 0; }
+  .editor { display:grid; gap:8px; margin-top:10px; padding:10px; border:1px solid var(--line); border-radius:10px; }
+</style>
+</head>
+<body>
+
+<header>
+  <span class="logo" onclick="go('home')">▶ RamaMETube</span>
+  <input type="text" id="search" placeholder="Search my videos, notes, transcripts..." oninput="renderHome()">
+  <span class="spacer"></span>
+  <button onclick="go('upload')">⬆ Upload</button>
+  <button onclick="logout()">Rama ▾ Log out</button>
+</header>
+
+<main>
+  <!-- LOGIN -->
+  <section id="view-login" class="login">
+    <h1>▶ RamaMETube</h1>
+    <div class="muted">your videos, anywhere</div>
+    <input type="email" placeholder="Email" value="rama@example.com">
+    <input type="password" placeholder="Password" value="password">
+    <label class="muted"><input type="checkbox" checked> Keep me signed in</label>
+    <button class="primary" onclick="login()">Log in</button>
+  </section>
+
+  <!-- HOME -->
+  <section id="view-home" class="hidden">
+    <div class="row">
+      <button data-mode="shuffle" class="active" onclick="setMode('shuffle')">Shuffle</button>
+      <button data-mode="recent" onclick="setMode('recent')">Recent</button>
+      <button data-mode="favorites" onclick="setMode('favorites')">Favorites</button>
+      <button data-mode="unwatched" onclick="setMode('unwatched')">Unwatched</button>
+      <span style="flex:1"></span>
+      <button onclick="reshuffle()">🔀 Reshuffle</button>
+    </div>
+    <div id="continue"></div>
+    <div class="grid" id="grid"></div>
+  </section>
+
+  <!-- UPLOAD -->
+  <section id="view-upload" class="hidden">
+    <h2>Upload videos</h2>
+    <div class="drop">Drag &amp; drop videos here, or <button onclick="fakeUpload()">Browse</button></div>
+    <div id="uploads"></div>
+    <p class="muted">Resumable: if your connection drops, it continues from the last uploaded chunk.</p>
+    <div class="progress"><div style="width:25%"></div></div>
+    <p class="muted">Storage used: 12.4 GB of 50 GB</p>
+  </section>
+
+  <!-- PLAYER -->
+  <section id="view-player" class="hidden">
+    <div class="layout">
+      <div>
+        <div class="screen" id="screen">▶</div>
+        <div class="scrub">
+          <input type="range" id="scrub" min="0" max="100" value="0" oninput="onScrub()">
+          <div class="markers" id="markers"></div>
+        </div>
+        <div class="row"><span id="time">0:00 / 0:00</span></div>
+        <h2 id="ptitle" style="margin:.4em 0 0"></h2>
+        <div class="muted" id="pmeta"></div>
+        <div class="row" style="margin-top:8px">
+          <button id="favBtn" onclick="toggleFav()">★ Favorite</button>
+          <button onclick="alert('Watch later (mockup)')">+ Watch Later</button>
+          <button onclick="alert('Share dialog (mockup)')">↗ Share</button>
+        </div>
+
+        <div class="canvas">
+          <div class="row">
+            <strong>✦ Canvas</strong><span style="flex:1"></span>
+            <button onclick="openEditor('note')">+ Note</button>
+            <button onclick="openEditor('memo')">+ Memo</button>
+            <button onclick="openEditor('journal')">+ Journal</button>
+            <button onclick="addPhoto()">+ Photo Card</button>
+          </div>
+          <div id="editor"></div>
+          <div class="row" style="margin-top:10px">
+            <button data-tab="all" class="active" onclick="setTab('all')">All</button>
+            <button data-tab="note" onclick="setTab('note')">Notes</button>
+            <button data-tab="memo" onclick="setTab('memo')">Memos</button>
+            <button data-tab="journal" onclick="setTab('journal')">Journal</button>
+            <button data-tab="photo_card" onclick="setTab('photo_card')">Photos</button>
+          </div>
+          <div class="canvas-grid" id="artefacts"></div>
+        </div>
+      </div>
+      <aside class="side">
+        <strong>Up next</strong>
+        <div id="upnext" style="margin-top:10px"></div>
+      </aside>
+    </div>
+  </section>
+</main>
+
+<script>
+  // ---- fake data (kept in memory only) ----
+  var colors = ['#e53935,#8e24aa,#1e88e5,#00acc1,#43a047,#9ccc65,#fb8c00,#f4511e,#6d4c41,#a1887f,#3949ab,#5c6bc0,#00897b,#26a69a,#d81b60,#ec407a'];
+  var videos = [
+    ['Goa Trip 2024', 2754, '/Trips', 45], ['Birthday Party', 188, '/Family', 0], ['Family Dinner', 3731, '/Family', 0],
+    ['Lecture 4', 2720, '/Learning', 50], ['Cooking Clips', 495, '/Clips', 0], ['Hiking Day', 1920, '/Trips', 25],
+    ['Street Food Tour', 1260, '/Trips', 0], ['Piano Practice', 640, '/Learning', 100]
+  ].map(function (v, i) {
+    return { id: 'v_' + i, title: v[0], dur: v[1], folder: v[2], progress: v[3], fav: i % 3 === 0, color: colors[i % colors.length], art: [] };
+  });
+  videos[0].art = [
+    { id: 1, type: 'note', title: 'Sunset', body: 'Sunset at Palolem beach #goa', t: 135 },
+    { id: 2, type: 'memo', title: 'Todo', body: 'Share clip with family', t: null },
+    { id: 3, type: 'journal', title: 'Dec 13', body: 'Felt so peaceful at the beach...', t: 754 }
+  ];
+  var state = { mode: 'shuffle', order: [], current: null, tab: 'all', nextId: 10 };
+
+  function $(id) { return document.getElementById(id); }
+  function fmt(s) { s = Math.floor(s); var h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60;
+    return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(sec).padStart(2, '0'); }
+  function grad(c) { return 'linear-gradient(135deg,' + c + ')'; }
+  function byId(id) { return videos.filter(function (v) { return v.id === id; })[0]; }
+
+  // ---- navigation ----
+  function go(view) {
+    ['login', 'home', 'upload', 'player'].forEach(function (v) { $('view-' + v).classList.toggle('hidden', v !== view); });
+    document.querySelector('header').classList.toggle('hidden', view === 'login');
+    if (view === 'home') renderHome();
+  }
+  function login() { reshuffle(); go('home'); }
+  function logout() { go('login'); }
+
+  // ---- home feed ----
+  function reshuffle() {
+    var a = videos.slice();
+    for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; }
+    state.order = a.map(function (v) { return v.id; });
+    if (!$('view-home').classList.contains('hidden')) renderHome();
+  }
+  function setMode(m) {
+    state.mode = m;
+    document.querySelectorAll('[data-mode]').forEach(function (b) { b.classList.toggle('active', b.dataset.mode === m); });
+    renderHome();
+  }
+  function renderHome() {
+    var q = $('search').value.toLowerCase();
+    var list = state.order.map(byId);
+    if (state.mode === 'recent') list = videos.slice().reverse();
+    if (state.mode === 'favorites') list = videos.filter(function (v) { return v.fav; });
+    if (state.mode === 'unwatched') list = videos.filter(function (v) { return v.progress === 0; });
+    if (q) list = list.filter(function (v) {
+      return v.title.toLowerCase().indexOf(q) > -1 ||
+        v.art.some(function (a) { return (a.body + a.title).toLowerCase().indexOf(q) > -1; });
+    });
+    var cont = videos.filter(function (v) { return v.progress > 0 && v.progress < 100; });
+    $('continue').innerHTML = cont.length && state.mode === 'shuffle' && !q
+      ? '<h3>Continue watching</h3><div class="row">' + cont.map(function (v) {
+          return '<button onclick="play(\'' + v.id + '\')">▶ ' + v.title + ' · ' + v.progress + '%</button>'; }).join('') + '</div>'
+      : '';
+    $('grid').innerHTML = list.map(function (v) {
+      return '<div class="card" onclick="play(\'' + v.id + '\')"><div class="thumb" style="background:' + grad(v.color) + '">▶' +
+        '<span class="dur">' + fmt(v.dur) + '</span>' +
+        (v.progress ? '<span class="bar" style="width:' + v.progress + '%"></span>' : '') + '</div>' +
+        '<h3>' + (v.fav ? '★ ' : '') + v.title + '</h3><div class="muted">' + v.folder + ' · ' + v.art.length + ' notes</div></div>';
+    }).join('') || '<p class="muted">Nothing here yet.</p>';
+  }
+
+  // ---- upload (fake) ----
+  function fakeUpload() {
+    var el = document.createElement('div');
+    el.innerHTML = '<div class="row"><span>New_video.mp4 · 900 MB</span></div><div class="progress"><div></div></div><div class="muted">Uploading...</div>';
+    $('uploads').appendChild(el);
+    var bar = el.querySelector('.progress > div'), label = el.querySelector('.muted'), p = 0;
+    var timer = setInterval(function () {
+      p += 8; bar.style.width = Math.min(p, 100) + '%';
+      if (p >= 100) { clearInterval(timer); label.textContent = 'Processing... → Thumbnail ✔ → 720p ✔ → Ready'; }
+    }, 250);
+  }
+
+  // ---- player ----
+  function play(id) {
+    state.current = byId(id); state.tab = 'all';
+    var v = state.current;
+    $('screen').style.background = grad(v.color);
+    $('ptitle').textContent = v.title;
+    $('pmeta').textContent = v.folder + ' · 1.2 GB · 1080p';
+    $('scrub').max = v.dur; $('scrub').value = Math.floor(v.dur * v.progress / 100);
+    $('favBtn').textContent = v.fav ? '★ Favorited' : '☆ Favorite';
+    $('upnext').innerHTML = videos.filter(function (x) { return x.id !== id; }).slice(0, 4).map(function (x) {
+      return '<div class="item" onclick="play(\'' + x.id + '\')"><div class="mini" style="background:' + grad(x.color) + '"></div>' +
+        '<div><div>' + x.title + '</div><div class="muted">' + fmt(x.dur) + '</div></div></div>'; }).join('');
+    document.querySelectorAll('[data-tab]').forEach(function (b) { b.classList.toggle('active', b.dataset.tab === 'all'); });
+    $('editor').innerHTML = '';
+    onScrub(); renderArtefacts(); go('player'); window.scrollTo(0, 0);
+  }
+  function onScrub() {
+    var v = state.current; if (!v) return;
+    $('time').textContent = fmt($('scrub').value) + ' / ' + fmt(v.dur);
+  }
+  function seek(t) { $('scrub').value = t; onScrub(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+  function toggleFav() { state.current.fav = !state.current.fav; $('favBtn').textContent = state.current.fav ? '★ Favorited' : '☆ Favorite'; }
+
+  // ---- canvas ----
+  function setTab(t) {
+    state.tab = t;
+    document.querySelectorAll('[data-tab]').forEach(function (b) { b.classList.toggle('active', b.dataset.tab === t); });
+    renderArtefacts();
+  }
+  var icons = { note: '📝 NOTE', memo: '📌 MEMO', journal: '📔 JOURNAL', photo_card: '🖼 PHOTO CARD' };
+  function renderArtefacts() {
+    var v = state.current;
+    var list = v.art.filter(function (a) { return state.tab === 'all' || a.type === state.tab; });
+    $('artefacts').innerHTML = list.map(function (a) {
+      return '<div class="art ' + a.type + '"><div class="row"><strong>' + icons[a.type] + '</strong><span style="flex:1"></span>' +
+        '<button onclick="removeArt(' + a.id + ')" title="Delete">✕</button></div>' +
+        (a.t !== null ? '<div class="ts" onclick="seek(' + a.t + ')">⏱ ' + fmt(a.t) + ' ↗</div>' : '') +
+        (a.type === 'photo_card' ? '<div class="pic" style="background:' + grad(v.color) + '"></div>' : '') +
+        '<div>' + esc(a.body) + '</div></div>';
+    }).join('') || '<p class="muted">No items here yet.</p>';
+    $('markers').innerHTML = v.art.filter(function (a) { return a.t !== null; }).map(function (a) {
+      return '<span class="marker" style="left:' + (a.t / v.dur * 100) + '%" onclick="seek(' + a.t + ')">▲</span>'; }).join('');
+  }
+  function esc(s) { return s.replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function openEditor(type) {
+    $('editor').innerHTML = '<div class="editor"><strong>New ' + type + '</strong>' +
+      '<textarea id="ebody" rows="3" placeholder="Write here..."></textarea>' +
+      '<label class="muted"><input type="checkbox" id="ets" checked> Attach to current moment (<span id="ecur"></span>)</label>' +
+      '<div class="row"><button class="primary" onclick="saveArt(\'' + type + '\')">Save</button>' +
+      '<button onclick="$(\'editor\').innerHTML=\'\'">Cancel</button></div></div>';
+    $('ecur').textContent = fmt($('scrub').value);
+  }
+  function saveArt(type) {
+    var body = $('ebody').value.trim(); if (!body) return;
+    state.current.art.push({ id: state.nextId++, type: type, title: '', body: body, t: $('ets').checked ? Number($('scrub').value) : null });
+    $('editor').innerHTML = ''; renderArtefacts();
+  }
+  function addPhoto() {
+    state.current.art.push({ id: state.nextId++, type: 'photo_card', title: '', body: 'Captured frame', t: Number($('scrub').value) });
+    renderArtefacts();
+  }
+  function removeArt(id) {
+    state.current.art = state.current.art.filter(function (a) { return a.id !== id; });
+    renderArtefacts();
+  }
+
+  reshuffle();
+  go('login');
+</script>
+</body>
+</html>

@@ -1,0 +1,77 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ramametube-worker-config
+data:
+  WORKER_CONCURRENCY: "2"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ramametube-worker
+  labels: { app: ramametube-worker }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: ramametube-worker }
+  template:
+    metadata:
+      labels: { app: ramametube-worker }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+      containers:
+        - name: worker
+          image: registry.example.com/ramametube-backend:TAG   # set per release
+          # Workers get no DB admin role: the app DATABASE_URL should use a
+          # least-privilege user (security.md).
+          command: ["sh", "-c",
+                    "exec celery -A workers.celery_app worker --loglevel=info --concurrency=$WORKER_CONCURRENCY"]
+          envFrom:
+            - configMapRef: { name: ramametube-config }
+            - configMapRef: { name: ramametube-worker-config }
+            - secretRef: { name: ramametube-secrets }
+          resources:
+            requests: { cpu: "500m", memory: "512Mi" }
+            limits:   { cpu: "2",    memory: "2Gi" }
+          securityContext:
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - name: tmp
+              mountPath: /var/tmp/ramametube
+      volumes:
+        - name: tmp
+          persistentVolumeClaim:
+            claimName: ramametube-upload-scratch
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ramametube-beat
+  labels: { app: ramametube-beat }
+spec:
+  replicas: 1                   # exactly one scheduler, or scheduled jobs run twice
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: { app: ramametube-beat }
+  template:
+    metadata:
+      labels: { app: ramametube-beat }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: beat
+          image: registry.example.com/ramametube-backend:TAG   # set per release
+          command: ["celery", "-A", "workers.celery_app", "beat", "--loglevel=info"]
+          envFrom:
+            - configMapRef: { name: ramametube-config }
+            - secretRef: { name: ramametube-secrets }
+          resources:
+            requests: { cpu: "50m", memory: "64Mi" }
+            limits:   { cpu: "250m", memory: "128Mi" }

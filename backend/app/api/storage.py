@@ -1,0 +1,45 @@
+from fastapi import APIRouter, Request, status
+from pydantic import BaseModel
+
+from app.core.request import get_client_ip
+from app.dependencies import CurrentDevice, CurrentUser, DbSession
+from app.services import auth_service, export_service, quota_service
+
+router = APIRouter(tags=["Storage"])
+
+
+class AccountDeleteIn(BaseModel):
+    password: str
+    code: str | None = None           # TOTP or recovery code, when 2FA is on
+
+
+@router.get("/storage/usage")
+def usage(user: CurrentUser, db: DbSession):
+    return quota_service.usage(db, user)
+
+
+@router.delete("/storage/transcodes", status_code=status.HTTP_202_ACCEPTED)
+def delete_transcodes(user: CurrentUser, db: DbSession):
+    # Removes generated renditions only. Originals are kept.
+    return quota_service.queue_delete_transcodes(db, user)
+
+
+@router.post("/storage/export", status_code=status.HTTP_202_ACCEPTED)
+def start_export(user: CurrentUser, db: DbSession):
+    return export_service.start(db, user)
+
+
+@router.get("/storage/export/{job_id}")
+def export_status(job_id: str, user: CurrentUser, db: DbSession):
+    return export_service.status(db, user, job_id)
+
+
+@router.delete("/account", status_code=status.HTTP_202_ACCEPTED)
+def delete_account(
+    body: AccountDeleteIn, user: CurrentUser, device: CurrentDevice, db: DbSession, request: Request
+):
+    # Requires the password (and a 2FA code if enabled). Removes DB rows and the
+    # user's whole storage prefix, which is queued as a Celery task.
+    return auth_service.queue_account_delete(
+        db, user, body.password, body.code, device.id, get_client_ip(request)
+    )

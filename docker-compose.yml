@@ -1,0 +1,302 @@
+# RamaMETube - production-style stack
+#
+#   make up        start everything (detached)
+#   make down      stop everything
+#
+# Only the nginx edge container publishes ports. Postgres, Redis and MinIO
+# stay on the internal network (docker-compose.dev.yml publishes them for
+# local development).
+
+name: ramametube
+
+# ---------------------------------------------------------------------------
+# Shared settings
+# ---------------------------------------------------------------------------
+x-backend-env: &backend-env
+  ENVIRONMENT: ${ENVIRONMENT:-production}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  API_ROOT_PATH: ${API_ROOT_PATH:-/api}
+
+  # Built from the POSTGRES_* values so they are never duplicated.
+  DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+  REDIS_URL: redis://redis:6379/0
+  CELERY_BROKER_URL: redis://redis:6379/1
+  CELERY_RESULT_BACKEND: redis://redis:6379/2
+
+  # Object storage. The API talks to MinIO over the internal network
+  # (S3_ENDPOINT_URL) but hands browsers URLs built from S3_PUBLIC_URL.
+  # Use a dedicated MinIO access key instead of the root user in real deployments.
+  STORAGE_BACKEND: ${STORAGE_BACKEND:-s3}
+  S3_ENDPOINT_URL: http://minio:9000
+  S3_PUBLIC_URL: ${S3_PUBLIC_URL:-http://localhost:9000}
+  S3_ACCESS_KEY: ${MINIO_APP_USER:-ramametube-app}
+  S3_SECRET_KEY: ${MINIO_APP_PASSWORD}
+  S3_BUCKET: ${S3_BUCKET:-ramametube}
+  S3_REGION: ${S3_REGION:-us-east-1}
+
+  # Fail fast if secrets are missing.
+  JWT_SECRET: "${JWT_SECRET:?Set JWT_SECRET in .env - run make env}"
+  SIGNED_URL_SECRET: "${SIGNED_URL_SECRET:?Set SIGNED_URL_SECRET in .env - run make env}"
+
+x-backend: &backend
+  build:
+    context: ./backend
+  image: ${BACKEND_IMAGE:-ramametube-backend:latest}
+  env_file: .env
+  environment: *backend-env
+  restart: unless-stopped
+  volumes:
+    # Scratch space for chunked uploads. Shared by api and worker.
+    - upload_tmp:/var/tmp/ramametube
+  networks:
+    - internal
+
+# ---------------------------------------------------------------------------
+# Services
+# ---------------------------------------------------------------------------
+services:
+  # ----- Data stores -------------------------------------------------------
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - internal
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # noeviction: Celery's queue lives here, so keys must never be dropped.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - internal
+
+  minio:
+    image: bitnamilegacy/minio:latest
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MINIO_BROWSER: "on"
+      MINIO_PROMETHEUS_AUTH_TYPE: public
+    volumes:
+      - miniodata:/bitnami/minio/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/minio/health/live >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - internal
+
+  # One-shot job: creates the private bucket.
+  minio-init:
+    image: bitnamilegacy/minio:latest
+    restart: "no"
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MINIO_APP_USER: ${MINIO_APP_USER:-ramametube-app}
+      MINIO_APP_PASSWORD: ${MINIO_APP_PASSWORD}
+      S3_BUCKET: ${S3_BUCKET:-ramametube}
+    volumes:
+      - ./infra/minio/bucket-policy.json:/policy/bucket-policy.json:ro
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 $${MINIO_ROOT_USER} $${MINIO_ROOT_PASSWORD} &&
+      mc mb --ignore-existing local/$${S3_BUCKET} &&
+      mc anonymous set none local/$${S3_BUCKET} &&
+      (mc admin policy info local ramametube-app-policy >/dev/null 2>&1 || mc admin policy create local ramametube-app-policy /policy/bucket-policy.json) &&
+      (mc admin user info local $${MINIO_APP_USER} >/dev/null 2>&1 || mc admin user add local $${MINIO_APP_USER} $${MINIO_APP_PASSWORD}) &&
+      mc admin policy attach local ramametube-app-policy --user $${MINIO_APP_USER} &&
+      echo 'Bucket and app credentials ready: '$${S3_BUCKET}
+      "
+    networks:
+      - internal
+
+  # ----- Backend -----------------------------------------------------------
+  # One-shot job: applies database migrations before the API starts.
+  migrate:
+    <<: *backend
+    restart: "no"
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *backend
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      minio-init:
+        condition: service_completed_successfully
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  # FFmpeg jobs: HLS transcodes, thumbnails, previews, metadata, transcripts.
+  worker:
+    <<: *backend
+    command: ["celery", "-A", "workers.celery_app", "worker", "-l", "info", "-Q", "default,celery,transcode,thumbnails", "--concurrency=${WORKER_CONCURRENCY:-2}"]
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    # Give long transcodes time to finish on shutdown.
+    stop_grace_period: 120s
+
+  # Scheduled jobs: trash purge, backups.
+  beat:
+    <<: *backend
+    command: ["celery", "-A", "workers.celery_app", "beat", "-l", "info", "--schedule", "/var/tmp/ramametube/celerybeat-schedule"]
+    healthcheck:
+      disable: true
+    depends_on:
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  # Optional virus scanning. Enable with: docker compose --profile scan up -d
+  # and set ENABLE_VIRUS_SCAN=true in .env.
+  clamav:
+    image: clamav/clamav:stable
+    profiles: ["scan"]
+    restart: unless-stopped
+    volumes:
+      - clamav_db:/var/lib/clamav
+    networks:
+      - internal
+
+  # Optional monitoring stack: `docker compose --profile monitoring up -d prometheus grafana`.
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    profiles: ["monitoring"]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+    volumes:
+      - ./infra/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheusdata:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    depends_on:
+      - api
+      - minio
+    networks:
+      - internal
+
+  grafana:
+    image: grafana/grafana:11.3.1
+    profiles: ["monitoring"]
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-change-this-grafana-password}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - grafanadata:/var/lib/grafana
+      - ./infra/monitoring/grafana-datasource.yml:/etc/grafana/provisioning/datasources/prometheus.yml:ro
+      - ./infra/monitoring/grafana-dashboard-provider.yml:/etc/grafana/provisioning/dashboards/ramametube.yml:ro
+      - ./infra/monitoring/grafana-dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - prometheus
+    networks:
+      - internal
+
+  # ----- Frontend + edge ---------------------------------------------------
+  # Builds the React PWA and serves the static files.
+  web:
+    build:
+      context: ./frontend
+      target: prod
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}
+    image: ${WEB_IMAGE:-ramametube-web:latest}
+    restart: unless-stopped
+    expose:
+      - "80"
+    networks:
+      - internal
+
+  # Public entry point: TLS, gzip, range requests.
+  #   /          -> web
+  #   /api/      -> api
+  #   /storage/  -> minio (presigned URLs for HLS segments and thumbnails)
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on:
+      - web
+      - api
+      - minio
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - ./infra/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./infra/nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./infra/nginx/certs:/etc/nginx/certs:ro
+    networks:
+      - internal
+      - public
+
+# ---------------------------------------------------------------------------
+# Networks and volumes
+# ---------------------------------------------------------------------------
+networks:
+  internal:
+  public:
+
+volumes:
+  pgdata:
+  redisdata:
+  miniodata:
+  upload_tmp:
+  clamav_db:
+  prometheusdata:
+  grafanadata:

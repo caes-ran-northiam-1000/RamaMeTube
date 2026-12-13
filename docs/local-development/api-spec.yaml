@@ -1,0 +1,1406 @@
+openapi: 3.1.0
+info:
+  title: RamaMETube API
+  version: 0.1.0
+  description: |
+    Private video library API. Every resource belongs to the authenticated user;
+    requests for another user's resource return 404.
+
+    Authentication: send `Authorization: Bearer <access_token>`.
+    Streaming playlists use a short-lived signed `token` query parameter instead.
+servers:
+  - url: /api
+    description: Behind nginx (production)
+  - url: http://localhost:8000
+    description: Local development
+security:
+  - bearerAuth: []
+tags:
+  - name: Auth
+  - name: Uploads
+  - name: Videos
+  - name: Feed
+  - name: Canvas
+  - name: Collections
+  - name: Search
+  - name: Sharing
+  - name: Trash
+  - name: Devices
+  - name: Storage
+  - name: System
+
+paths:
+  /health:
+    get:
+      tags: [System]
+      summary: Liveness check
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { status: { type: string, example: ok } } }
+
+  # ------------------------------------------------------------------ Auth
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Create an account (and its private storage area)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+      responses:
+        '201':
+          description: Account created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResponse' }
+        '403': { description: Registration is disabled }
+        '409': { description: Email already registered }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Log in with email and password
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Tokens, or a 2FA challenge if two-factor is enabled
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - { $ref: '#/components/schemas/AuthResponse' }
+                  - { $ref: '#/components/schemas/TwoFactorChallenge' }
+        '401': { description: Invalid credentials }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /auth/login/2fa:
+    post:
+      tags: [Auth]
+      summary: Complete login with a TOTP or recovery code
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challenge_token, code]
+              properties:
+                challenge_token: { type: string }
+                code: { type: string, example: '123456' }
+      responses:
+        '200':
+          description: Logged in
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResponse' }
+        '401': { description: Invalid or expired code }
+
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Exchange a refresh token for a new token pair (rotates the refresh token)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token: { type: string }
+      responses:
+        '200':
+          description: New tokens
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenPair' }
+        '401': { description: Invalid, expired or reused refresh token }
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Revoke the current device session
+      responses:
+        '204': { description: Logged out }
+
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Current user
+      responses:
+        '200':
+          description: User
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    patch:
+      tags: [Auth]
+      summary: Update profile or preferences
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                display_name: { type: string }
+                preferences: { type: object, additionalProperties: true }
+      responses:
+        '200':
+          description: Updated user
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+
+  /auth/password:
+    post:
+      tags: [Auth]
+      summary: Change password (signs out other devices)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password, new_password]
+              properties:
+                current_password: { type: string, format: password }
+                new_password: { type: string, format: password, minLength: 10 }
+      responses:
+        '204': { description: Password changed }
+        '401': { description: Current password incorrect }
+
+  /auth/2fa/setup:
+    post:
+      tags: [Auth]
+      summary: Start two-factor setup
+      responses:
+        '200':
+          description: Secret to add to an authenticator app
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  secret: { type: string }
+                  otpauth_uri: { type: string }
+
+  /auth/2fa/enable:
+    post:
+      tags: [Auth]
+      summary: Confirm setup with a code and enable two-factor
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string }
+      responses:
+        '200':
+          description: Enabled. Recovery codes are shown only once.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  recovery_codes: { type: array, items: { type: string } }
+
+  /auth/2fa/disable:
+    post:
+      tags: [Auth]
+      summary: Disable two-factor
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password, code]
+              properties:
+                password: { type: string, format: password }
+                code: { type: string }
+      responses:
+        '204': { description: Disabled }
+
+  # --------------------------------------------------------------- Uploads
+  /videos/upload/init:
+    post:
+      tags: [Uploads]
+      summary: Start a resumable chunked upload
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InitUploadRequest' }
+      responses:
+        '201':
+          description: Upload session created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UploadSession' }
+        '413': { description: File larger than the maximum allowed size }
+        '415': { description: Unsupported file type }
+        '507': { description: Storage quota exceeded }
+
+  /videos/upload/{upload_id}:
+    parameters:
+      - { $ref: '#/components/parameters/UploadId' }
+    get:
+      tags: [Uploads]
+      summary: Upload status (use to resume after a dropped connection)
+      responses:
+        '200':
+          description: Which chunks the server already has
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UploadSession' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Uploads]
+      summary: Send one chunk (idempotent; re-sending a chunk is safe)
+      parameters:
+        - { name: chunk, in: query, required: true, schema: { type: integer, minimum: 0 } }
+        - { name: Content-MD5, in: header, required: false, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        '200':
+          description: Chunk stored
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  received_count: { type: integer }
+                  total_chunks: { type: integer }
+        '400': { description: Chunk index or size invalid, or checksum mismatch }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '410': { description: Upload session expired }
+    delete:
+      tags: [Uploads]
+      summary: Abort an upload and discard its chunks
+      responses:
+        '204': { description: Aborted }
+
+  /videos/upload/{upload_id}/done:
+    post:
+      tags: [Uploads]
+      summary: Finish the upload and start processing
+      parameters:
+        - { $ref: '#/components/parameters/UploadId' }
+      responses:
+        '202':
+          description: Accepted. Processing runs in the background.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  video_id: { type: string, example: v_8fk2q1 }
+                  status: { $ref: '#/components/schemas/VideoStatus' }
+        '409': { description: Chunks are missing; response lists them }
+
+  # ---------------------------------------------------------------- Videos
+  /videos:
+    get:
+      tags: [Videos]
+      summary: List videos with filters
+      parameters:
+        - { name: folder, in: query, schema: { type: string }, description: Folder path prefix }
+        - { name: favorite, in: query, schema: { type: boolean } }
+        - { name: watch_later, in: query, schema: { type: boolean } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/VideoStatus' } }
+        - { name: tag, in: query, schema: { type: string } }
+        - name: sort
+          in: query
+          schema: { type: string, enum: [created_at, title, duration, size, last_watched], default: created_at }
+        - { name: order, in: query, schema: { type: string, enum: [asc, desc], default: desc }
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/PageSize' }
+      responses:
+        '200':
+          description: A page of videos
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VideoPage' }
+
+  /videos/duplicates:
+    get:
+      tags: [Videos]
+      summary: Groups of videos with identical content
+      responses:
+        '200':
+          description: Duplicate groups
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    content_hash: { type: string }
+                    videos: { type: array, items: { $ref: '#/components/schemas/VideoSummary' } }
+
+  /videos/{video_id}:
+    parameters:
+      - { $ref: '#/components/parameters/VideoId' }
+    get:
+      tags: [Videos]
+      summary: Video details
+      responses:
+        '200':
+          description: Video
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Video' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Videos]
+      summary: Rename, move, favorite, tag
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VideoUpdate' }
+      responses:
+        '200':
+          description: Updated video
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Video' }
+    delete:
+      tags: [Videos]
+      summary: Move to trash (recoverable for the retention period)
+      responses:
+        '204': { description: Moved to trash }
+
+  /videos/{video_id}/stream:
+    get:
+      tags: [Videos]
+      summary: Get what the player needs to start playback
+      parameters:
+        - { $ref: '#/components/parameters/VideoId' }
+      responses:
+        '200':
+          description: Signed playlist URL and resume position
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StreamInfo' }
+        '409': { description: Video is not ready yet }
+
+  /videos/{video_id}/hls/master.m3u8:
+    get:
+      tags: [Videos]
+      summary: HLS master playlist (signed token required)
+      security: []
+      parameters:
+        - { $ref: '#/components/parameters/VideoId' }
+        - { $ref: '#/components/parameters/StreamToken' }
+      responses:
+        '200':
+          description: Playlist
+          content:
+            application/vnd.apple.mpegurl:
+              schema: { type: string }
+        '403': { description: Token invalid or expired }
+
+  /videos/{video_id}/hls/{rendition}/index.m3u8:
+    get:
+      tags: [Videos]
+      summary: HLS rendition playlist with signed segment URLs
+      security: []
+      parameters:
+        - { $ref: '#/components/parameters/VideoId' }
+        - { name: rendition, in: path, required: true, schema: { type: string, enum: [360p, 720p, 1080p] } }
+        - { $ref: '#/components/parameters/StreamToken' }
+      responses:
+        '200':
+          description: Playlist
+          content:
+            application/vnd.apple.mpegurl:
+              schema: { type: string }
+
+  /videos/{video_id}/thumb:
+    get:
+      tags: [Videos]
+      summary: Thumbnail (redirects to a signed URL)
+      parameters:
+        - { $ref: '#/components/parameters/VideoId' }
+      responses:
+        '302': { description: Redirect to image }
+
+  /videos/{video_id}/preview:
+    get:
+      tags: [Videos]
+      summary: Short hover preview clip (redirects to a signed URL)
+      parameters:
+        - { $ref: '#/components/parameters/VideoId' }
+      responses:
+        '302': { description: Redirect to preview.webm }
+
+  /videos/{video_id}/frame:
+    get:
+      tags: [Videos]
+      summary: Capture a still frame at a time offset
+      parameters:
+        - { $ref: '#/components/parameters/VideoId' }
+        - { name: t, in: query, required: true, schema: { type: number, minimum: 0 }, description: Seconds }
+      responses:
+        '200':
+          description: JPEG image
+          content:
+            image/jpeg:
+              schema: { type: string, format: binary }
+
+  /videos/{video_id}/progress:
+    put:
+      tags: [Videos]
+      summary: Save watch position (call about every 10 seconds)
+      parameters:
+        - { $ref: '#/components/parameters/VideoId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [position_seconds]
+              properties:
+                position_seconds: { type: number, minimum: 0 }
+                completed: { type: boolean }
+      responses:
+        '204': { description: Saved }
+
+  /videos/{video_id}/retry:
+    post:
+      tags: [Videos]
+      summary: Re-queue processing for a failed video
+      parameters:
+        - { $ref: '#/components/parameters/VideoId' }
+      responses:
+        '202': { description: Re-queued }
+
+  /tags:
+    get:
+      tags: [Videos]
+      summary: All tags with usage counts
+      responses:
+        '200':
+          description: Tags
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    name: { type: string }
+                    video_count: { type: integer }
+                    artefact_count: { type: integer }
+
+  # ------------------------------------------------------------------ Feed
+  /feed:
+    get:
+      tags: [Feed]
+      summary: Home feed. Shuffle uses a seed so paging never repeats or skips.
+      parameters:
+        - name: mode
+          in: query
+          schema: { type: string, enum: [shuffle, recent, favorites, unwatched, watch_later, continue], default: shuffle }
+        - { name: seed, in: query, schema: { type: integer }, description: Omit to start a new shuffle }
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/PageSize' }
+      responses:
+        '200':
+          description: Feed page
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeedPage' }
+
+  # ---------------------------------------------------------------- Canvas
+  /videos/{video_id}/canvas:
+    parameters:
+      - { $ref: '#/components/parameters/VideoId' }
+    get:
+      tags: [Canvas]
+      summary: List artefacts for a video
+      parameters:
+        - { name: type, in: query, schema: { $ref: '#/components/schemas/ArtefactType' } }
+        - { name: tag, in: query, schema: { type: string } }
+        - { name: q, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: Artefacts, ordered by position
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Artefact' }
+    post:
+      tags: [Canvas]
+      summary: Create a note, memo, journal entry, checklist, ...
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ArtefactCreate' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Artefact' }
+
+  /videos/{video_id}/canvas/photocards:
+    post:
+      tags: [Canvas]
+      summary: Create a photo card from an uploaded image or a captured frame
+      parameters:
+        - { $ref: '#/components/parameters/VideoId' }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                image: { type: string, format: binary, description: Upload an image, or omit and use capture_at }
+                capture_at: { type: number, description: Seconds; server captures a frame }
+                caption: { type: string }
+                frame_style: { type: string, enum: [polaroid, film, plain, postcard], default: polaroid }
+                timestamp_seconds: { type: number }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Artefact' }
+
+  /videos/{video_id}/canvas/order:
+    put:
+      tags: [Canvas]
+      summary: Save drag-and-drop order
+      parameters:
+        - { $ref: '#/components/parameters/VideoId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [artefact_ids]
+              properties:
+                artefact_ids: { type: array, items: { type: string, format: uuid } }
+      responses:
+        '204': { description: Saved }
+
+  /videos/{video_id}/canvas/export:
+    get:
+      tags: [Canvas]
+      summary: Export a video's canvas
+      parameters:
+        - { $ref: '#/components/parameters/VideoId' }
+        - { name: format, in: query, required: true, schema: { type: string, enum: [md, pdf, json] } }
+      responses:
+        '200':
+          description: File download
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+
+  /canvas/{artefact_id}:
+    parameters:
+      - { $ref: '#/components/parameters/ArtefactId' }
+    get:
+      tags: [Canvas]
+      summary: Get one artefact
+      responses:
+        '200':
+          description: Artefact
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Artefact' }
+    put:
+      tags: [Canvas]
+      summary: Update an artefact
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ArtefactCreate' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Artefact' }
+    delete:
+      tags: [Canvas]
+      summary: Delete an artefact
+      responses:
+        '204': { description: Deleted }
+
+  /canvas/{artefact_id}/image:
+    get:
+      tags: [Canvas]
+      summary: Photo card image (redirects to a signed URL)
+      parameters:
+        - { $ref: '#/components/parameters/ArtefactId' }
+      responses:
+        '302': { description: Redirect to image }
+
+  /canvas/timeline:
+    get:
+      tags: [Canvas]
+      summary: Artefacts across all videos, newest first (journal timeline)
+      parameters:
+        - { name: type, in: query, schema: { $ref: '#/components/schemas/ArtefactType' } }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/PageSize' }
+      responses:
+        '200':
+          description: Timeline page
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  page: { type: integer }
+                  has_more: { type: boolean }
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Artefact' }
+
+  # ----------------------------------------------------------- Collections
+  /collections:
+    get:
+      tags: [Collections]
+      summary: List collections
+      responses:
+        '200':
+          description: Collections
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Collection' }
+    post:
+      tags: [Collections]
+      summary: Create a manual or smart collection
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CollectionCreate' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Collection' }
+
+  /collections/{collection_id}:
+    parameters:
+      - { $ref: '#/components/parameters/CollectionId' }
+    get:
+      tags: [Collections]
+      summary: Collection with its videos
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/PageSize' }
+      responses:
+        '200':
+          description: Collection and a page of videos
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  collection: { $ref: '#/components/schemas/Collection' }
+                  videos: { $ref: '#/components/schemas/VideoPage' }
+    patch:
+      tags: [Collections]
+      summary: Rename or change smart rules
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CollectionCreate' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Collection' }
+    delete:
+      tags: [Collections]
+      summary: Delete the collection (videos are not deleted)
+      responses:
+        '204': { description: Deleted }
+
+  /collections/{collection_id}/videos:
+    put:
+      tags: [Collections]
+      summary: Add, remove or reorder videos in a manual collection
+      parameters:
+        - { $ref: '#/components/parameters/CollectionId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                add: { type: array, items: { type: string } }
+                remove: { type: array, items: { type: string } }
+                order: { type: array, items: { type: string }, description: Full ordered list of video IDs }
+      responses:
+        '204': { description: Updated }
+
+  # ---------------------------------------------------------------- Search
+  /search:
+    get:
+      tags: [Search]
+      summary: Search titles, tags, notes, journal text and transcripts
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, minLength: 1 } }
+        - name: scope
+          in: query
+          style: form
+          explode: false
+          schema:
+            type: array
+            items: { type: string, enum: [videos, canvas, transcripts] }
+            default: [videos, canvas, transcripts]
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/PageSize' }
+      responses:
+        '200':
+          description: Results with snippets and jump-to timestamps
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  page: { type: integer }
+                  has_more: { type: boolean }
+                  results:
+                    type: array
+                    items: { $ref: '#/components/schemas/SearchResult' }
+
+  # --------------------------------------------------------------- Sharing
+  /videos/{video_id}/shares:
+    parameters:
+      - { $ref: '#/components/parameters/VideoId' }
+    get:
+      tags: [Sharing]
+      summary: Share links for this video
+      responses:
+        '200':
+          description: Links (the secret URL is never shown again after creation)
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ShareLink' }
+    post:
+      tags: [Sharing]
+      summary: Create a share link
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                expires_in_days: { type: integer, nullable: true, example: 7 }
+                password: { type: string, format: password }
+                allow_download: { type: boolean, default: false }
+                include_notes: { type: boolean, default: false }
+      responses:
+        '201':
+          description: Created. `url` is returned only now.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShareLink' }
+
+  /shares/{share_id}:
+    delete:
+      tags: [Sharing]
+      summary: Revoke a share link
+      parameters:
+        - { name: share_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204': { description: Revoked }
+
+  /s/{token}:
+    get:
+      tags: [Sharing]
+      summary: Public share page data (no login)
+      security: []
+      parameters:
+        - { $ref: '#/components/parameters/ShareToken' }
+      responses:
+        '200':
+          description: Title, duration, whether a password is needed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  title: { type: string }
+                  duration_seconds: { type: number }
+                  requires_password: { type: boolean }
+                  allow_download: { type: boolean }
+        '404': { description: Not found, expired or revoked }
+
+  /s/{token}/unlock:
+    post:
+      tags: [Sharing]
+      summary: Unlock a password-protected share
+      security: []
+      parameters:
+        - { $ref: '#/components/parameters/ShareToken' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { type: string, format: password }
+      responses:
+        '200':
+          description: Short-lived access token for this share
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  share_access_token: { type: string }
+        '401': { description: Wrong password }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /s/{token}/stream:
+    get:
+      tags: [Sharing]
+      summary: Stream info for a shared video
+      security: []
+      parameters:
+        - { $ref: '#/components/parameters/ShareToken' }
+        - { name: X-Share-Access, in: header, required: false, schema: { type: string } }
+      responses:
+        '200':
+          description: Signed playlist URL
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StreamInfo' }
+
+  # ----------------------------------------------------------------- Trash
+  /trash:
+    get:
+      tags: [Trash]
+      summary: Deleted videos awaiting permanent removal
+      responses:
+        '200':
+          description: Trashed videos with purge dates
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/VideoSummary' }
+    delete:
+      tags: [Trash]
+      summary: Empty the trash permanently
+      responses:
+        '202': { description: Accepted }
+
+  /trash/{video_id}/restore:
+    post:
+      tags: [Trash]
+      summary: Restore a video
+      parameters:
+        - { $ref: '#/components/parameters/VideoId' }
+      responses:
+        '200':
+          description: Restored
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Video' }
+
+  /trash/{video_id}:
+    delete:
+      tags: [Trash]
+      summary: Permanently delete one video now
+      parameters:
+        - { $ref: '#/components/parameters/VideoId' }
+      responses:
+        '202': { description: Accepted }
+
+  # --------------------------------------------------------------- Devices
+  /devices:
+    get:
+      tags: [Devices]
+      summary: Signed-in devices
+      responses:
+        '200':
+          description: Devices
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Device' }
+
+  /devices/{device_id}:
+    delete:
+      tags: [Devices]
+      summary: Sign out one device
+      parameters:
+        - { name: device_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204': { description: Signed out }
+
+  /devices/sign-out-all:
+    post:
+      tags: [Devices]
+      summary: Sign out everywhere (including this device)
+      responses:
+        '204': { description: Done }
+
+  # --------------------------------------------------------------- Storage
+  /storage/usage:
+    get:
+      tags: [Storage]
+      summary: Storage usage and quota
+      responses:
+        '200':
+          description: Usage
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StorageUsage' }
+
+  /storage/transcodes:
+    delete:
+      tags: [Storage]
+      summary: Delete generated renditions to free space (originals are kept)
+      responses:
+        '202': { description: Accepted }
+
+  /storage/export:
+    post:
+      tags: [Storage]
+      summary: Start a full export (originals, notes, journal, photo cards)
+      responses:
+        '202':
+          description: Export job started
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExportJob' }
+
+  /storage/export/{job_id}:
+    get:
+      tags: [Storage]
+      summary: Export status and, when ready, a signed download URL
+      parameters:
+        - { name: job_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Job
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExportJob' }
+
+  /account:
+    delete:
+      tags: [Storage]
+      summary: Permanently delete the account and all stored data
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password, confirm]
+              properties:
+                password: { type: string, format: password }
+                confirm: { type: string, enum: [DELETE] }
+                code: { type: string, description: Required if 2FA is enabled }
+      responses:
+        '202': { description: Deletion scheduled }
+        '401': { description: Password or code incorrect }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    VideoId:
+      name: video_id
+      in: path
+      required: true
+      schema: { type: string, example: v_8fk2q1 }
+    UploadId:
+      name: upload_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ArtefactId:
+      name: artefact_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    CollectionId:
+      name: collection_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ShareToken:
+      name: token
+      in: path
+      required: true
+      schema: { type: string }
+    StreamToken:
+      name: token
+      in: query
+      required: true
+      schema: { type: string }
+      description: Short-lived signed token from /videos/{id}/stream
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    PageSize:
+      name: page_size
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+
+  responses:
+    Unauthorized:
+      description: Missing or invalid access token
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: Not found (also returned for resources owned by someone else)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    ValidationError:
+      description: Invalid input
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    TooManyRequests:
+      description: Rate limit exceeded
+      headers:
+        Retry-After: { schema: { type: integer } }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, example: not_found }
+            message: { type: string }
+            details: { type: object, additionalProperties: true }
+
+    RegisterRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, format: password, minLength: 10 }
+        display_name: { type: string }
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, format: password }
+        device_name: { type: string, example: Chrome on Windows }
+
+    TokenPair:
+      type: object
+      properties:
+        access_token: { type: string }
+        refresh_token: { type: string }
+        expires_in: { type: integer, example: 900 }
+        token_type: { type: string, example: Bearer }
+
+    AuthResponse:
+      allOf:
+        - $ref: '#/components/schemas/TokenPair'
+        - type: object
+          properties:
+            user: { $ref: '#/components/schemas/User' }
+
+    TwoFactorChallenge:
+      type: object
+      properties:
+        requires_2fa: { type: boolean, example: true }
+        challenge_token: { type: string }
+
+    User:
+      type: object
+      properties:
+        id: { type: string, example: u_7f3a91 }
+        email: { type: string, format: email }
+        display_name: { type: string }
+        totp_enabled: { type: boolean }
+        is_admin: { type: boolean }
+        preferences: { type: object, additionalProperties: true }
+        created_at: { type: string, format: date-time }
+
+    VideoStatus:
+      type: string
+      enum: [uploading, processing, ready, failed]
+
+    InitUploadRequest:
+      type: object
+      required: [filename, size_bytes]
+      properties:
+        filename: { type: string, example: Goa_Trip.mp4 }
+        size_bytes: { type: integer, format: int64 }
+        content_type: { type: string, example: video/mp4 }
+        sha256: { type: string, description: Optional whole-file checksum for verification and duplicate detection }
+        title: { type: string }
+        folder_path: { type: string, example: /Trips }
+
+    UploadSession:
+      type: object
+      properties:
+        upload_id: { type: string, format: uuid }
+        chunk_size: { type: integer, example: 8388608 }
+        total_chunks: { type: integer }
+        received_chunks: { type: array, items: { type: integer } }
+        status: { type: string, enum: [open, complete, aborted, expired] }
+        expires_at: { type: string, format: date-time }
+
+    VideoSummary:
+      type: object
+      properties:
+        id: { type: string, example: v_8fk2q1 }
+        title: { type: string }
+        duration_seconds: { type: number }
+        size_bytes: { type: integer, format: int64 }
+        status: { $ref: '#/components/schemas/VideoStatus' }
+        thumb_url: { type: string }
+        preview_url: { type: string }
+        is_favorite: { type: boolean }
+        watch_later: { type: boolean }
+        progress_percent: { type: number, minimum: 0, maximum: 100 }
+        created_at: { type: string, format: date-time }
+        purge_after: { type: string, format: date-time, nullable: true }
+
+    Video:
+      allOf:
+        - $ref: '#/components/schemas/VideoSummary'
+        - type: object
+          properties:
+            description: { type: string }
+            original_filename: { type: string }
+            folder_path: { type: string, example: /Trips }
+            width: { type: integer }
+            height: { type: integer }
+            codec: { type: string }
+            recorded_at: { type: string, format: date-time, nullable: true }
+            tags: { type: array, items: { type: string } }
+            renditions: { type: array, items: { type: string, example: 720p } }
+            position_seconds: { type: number }
+            artefact_count: { type: integer }
+            error_message: { type: string, nullable: true }
+
+    VideoUpdate:
+      type: object
+      properties:
+        title: { type: string }
+        description: { type: string }
+        folder_path: { type: string }
+        is_favorite: { type: boolean }
+        watch_later: { type: boolean }
+        tags: { type: array, items: { type: string } }
+
+    VideoPage:
+      type: object
+      properties:
+        page: { type: integer }
+        page_size: { type: integer }
+        total: { type: integer }
+        items: { type: array, items: { $ref: '#/components/schemas/VideoSummary' } }
+
+    FeedPage:
+      type: object
+      properties:
+        mode: { type: string }
+        seed: { type: integer }
+        page: { type: integer }
+        has_more: { type: boolean }
+        items: { type: array, items: { $ref: '#/components/schemas/VideoSummary' } }
+
+    StreamInfo:
+      type: object
+      properties:
+        master_playlist_url: { type: string }
+        progressive_url: { type: string, nullable: true, description: MP4 fallback }
+        expires_at: { type: string, format: date-time }
+        renditions: { type: array, items: { type: string } }
+        resume_position_seconds: { type: number }
+        markers:
+          type: array
+          description: Artefact timestamps for progress-bar markers
+          items:
+            type: object
+            properties:
+              artefact_id: { type: string, format: uuid }
+              type: { $ref: '#/components/schemas/ArtefactType' }
+              timestamp_seconds: { type: number }
+
+    ArtefactType:
+      type: string
+      enum: [note, memo, journal, photo_card, checklist, link, voice, sketch]
+
+    Artefact:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        video_id: { type: string }
+        type: { $ref: '#/components/schemas/ArtefactType' }
+        title: { type: string }
+        body: { type: string, description: Markdown }
+        timestamp_seconds: { type: number, nullable: true }
+        color: { type: string, nullable: true }
+        pinned: { type: boolean }
+        position: { type: integer }
+        tags: { type: array, items: { type: string } }
+        data:
+          type: object
+          additionalProperties: true
+          description: |
+            Type-specific content.
+            checklist/memo: { items: [{ text, done }], remind_at }
+            journal: { mood }
+            photo_card: { frame_style, caption, has_image }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    ArtefactCreate:
+      type: object
+      required: [type]
+      properties:
+        type: { $ref: '#/components/schemas/ArtefactType' }
+        title: { type: string }
+        body: { type: string }
+        timestamp_seconds: { type: number, nullable: true }
+        color: { type: string }
+        pinned: { type: boolean }
+        tags: { type: array, items: { type: string } }
+        data: { type: object, additionalProperties: true }
+
+    Collection:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: string }
+        kind: { type: string, enum: [manual, smart] }
+        rules: { type: object, additionalProperties: true, nullable: true }
+        video_count: { type: integer }
+
+    CollectionCreate:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        description: { type: string }
+        kind: { type: string, enum: [manual, smart], default: manual }
+        rules:
+          type: object
+          additionalProperties: true
+          description: 'Smart rules, e.g. { "unwatched": true, "min_duration_seconds": 600, "tag": "trips" }'
+
+    SearchResult:
+      type: object
+      properties:
+        kind: { type: string, enum: [video, artefact, transcript] }
+        video: { $ref: '#/components/schemas/VideoSummary' }
+        artefact_id: { type: string, format: uuid, nullable: true }
+        snippet: { type: string, description: Matching text with <mark> highlights }
+        timestamp_seconds: { type: number, nullable: true }
+
+    ShareLink:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        url: { type: string, description: Only present in the creation response }
+        expires_at: { type: string, format: date-time, nullable: true }
+        has_password: { type: boolean }
+        allow_download: { type: boolean }
+        include_notes: { type: boolean }
+        access_count: { type: integer }
+        created_at: { type: string, format: date-time }
+        revoked_at: { type: string, format: date-time, nullable: true }
+
+    Device:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        user_agent: { type: string }
+        ip: { type: string }
+        current: { type: boolean }
+        last_seen_at: { type: string, format: date-time }
+
+    StorageUsage:
+      type: object
+      properties:
+        quota_bytes: { type: integer, format: int64 }
+        used_bytes: { type: integer, format: int64 }
+        breakdown:
+          type: object
+          properties:
+            originals_bytes: { type: integer, format: int64 }
+            transcodes_bytes: { type: integer, format: int64 }
+            canvas_bytes: { type: integer, format: int64 }
+            trash_bytes: { type: integer, format: int64 }
+
+    ExportJob:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [queued, running, ready, failed, expired] }
+        size_bytes: { type: integer, format: int64, nullable: true }
+        download_url: { type: string, nullable: true }
+        expires_at: { type: string, format: date-time, nullable: true }

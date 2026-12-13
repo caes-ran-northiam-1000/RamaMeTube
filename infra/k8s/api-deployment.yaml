@@ -1,0 +1,122 @@
+# Non-secret settings.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ramametube-config
+data:
+  ENVIRONMENT: "production"
+  LOG_LEVEL: "info"
+  API_ROOT_PATH: ""                       # the ingress strips /api
+  CORS_ORIGINS: "https://ramametube.example.com"
+  PUBLIC_BASE_URL: "https://ramametube.example.com"
+  S3_PUBLIC_URL: "https://media.example.com"
+  S3_ENDPOINT_URL: "http://minio:9000"
+  S3_BUCKET: "ramametube"
+  STORAGE_BACKEND: "s3"
+---
+# Create this out-of-band, never commit it:
+#   kubectl create secret generic ramametube-secrets \
+#     --from-literal=DATABASE_URL=... --from-literal=REDIS_URL=... \
+#     --from-literal=JWT_SECRET=... --from-literal=SIGNED_URL_SECRET=... \
+#     --from-literal=S3_ACCESS_KEY=... --from-literal=S3_SECRET_KEY=...
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ramametube-secrets
+type: Opaque
+stringData: {}
+---
+# Run migrations once per release, before the new API pods roll out.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ramametube-migrate
+spec:
+  backoffLimit: 2
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: registry.example.com/ramametube-backend:TAG   # set per release
+          command: ["alembic", "upgrade", "head"]
+          envFrom:
+            - configMapRef: { name: ramametube-config }
+            - secretRef: { name: ramametube-secrets }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ramametube-api
+  labels: { app: ramametube-api }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: ramametube-api }
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  template:
+    metadata:
+      labels: { app: ramametube-api }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+      containers:
+        - name: api
+          image: registry.example.com/ramametube-backend:TAG   # set per release
+          command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000",
+                    "--proxy-headers", "--forwarded-allow-ips", "*"]
+          ports:
+            - containerPort: 8000
+          envFrom:
+            - configMapRef: { name: ramametube-config }
+            - secretRef: { name: ramametube-secrets }
+          readinessProbe:
+            httpGet: { path: /health/ready, port: 8000 }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /health, port: 8000 }
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests: { cpu: "250m", memory: "256Mi" }
+            limits:   { cpu: "1",    memory: "512Mi" }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - name: tmp
+              mountPath: /var/tmp/ramametube
+      volumes:
+        - name: tmp
+          persistentVolumeClaim:
+            claimName: ramametube-upload-scratch
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+spec:
+  selector: { app: ramametube-api }
+  ports:
+    - port: 8000
+      targetPort: 8000
+---
+# Both API and worker pods mount this claim at the same path. The cluster's
+# StorageClass must support ReadWriteMany (for example NFS/EFS/Longhorn).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ramametube-upload-scratch
+spec:
+  accessModes: [ReadWriteMany]
+  resources:
+    requests:
+      storage: 20Gi

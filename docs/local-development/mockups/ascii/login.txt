@@ -1,0 +1,24 @@
++------------------------------------------+
+|                                          |
+|              [▶] RamaMETube              |
+|          your videos, anywhere           |
+|                                          |
+|   Email:     [ rama@example.com      ]   |
+|   Password:  [ •••••••••••            ]   |
+|                                          |
+|   [x] Keep me signed in                  |
+|                                          |
+|   [          Log in            ]         |
+|                                          |
+|   New here?  Create account              |
+|   Forgot password?                       |
++------------------------------------------+
+
+After a correct password, if two-factor is on:
+
++------------------------------------------+
+|   Enter the 6-digit code                 |
+|   [ _ ][ _ ][ _ ][ _ ][ _ ][ _ ]         |
+|   Use a recovery code instead            |
+|   [          Verify            ]         |
++------------------------------------------+

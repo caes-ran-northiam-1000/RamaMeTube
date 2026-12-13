@@ -1,0 +1,24 @@
++--------------------------------------------------+
+| Settings                                         |
++--------------------------------------------------+
+| Profile | Security | Storage | Playback | Theme  |
++--------------------------------------------------+
+| SECURITY                                         |
+|  Password ............... [ Change ]             |
+|  Two-factor auth ........ [ON]                   |
+|  Signed-in devices:                              |
+|   • Chrome / Windows  (this device)              |
+|   • iPhone            last seen 2h ago [Sign out]|
+|   [ Sign out everywhere ]                        |
+|                                                  |
+| STORAGE                                          |
+|  [▓▓▓▓▓░░░░░░░] 12.4 / 50 GB                     |
+|  Originals 9.1 GB | Transcodes 3.0 GB | Canvas 0.3 GB |
+|  Trash 0.4 GB  [ Empty trash ]                   |
+|  [ Delete transcodes to free space ]             |
+|  [ Find duplicates ]                             |
+|                                                  |
+| YOUR DATA                                        |
+|  [ Export everything (zip) ]                     |
+|  [ Delete account ]                              |
++--------------------------------------------------+

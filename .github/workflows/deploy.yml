@@ -1,0 +1,58 @@
+name: Deploy
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Build and deploy release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+      - name: Build and push backend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          push: true
+          tags: |
+            ${{ secrets.DOCKER_USERNAME }}/ramametube-backend:${{ github.ref_name }}
+            ${{ secrets.DOCKER_USERNAME }}/ramametube-backend:latest
+      - name: Build and push frontend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          target: prod
+          push: true
+          tags: |
+            ${{ secrets.DOCKER_USERNAME }}/ramametube-web:${{ github.ref_name }}
+            ${{ secrets.DOCKER_USERNAME }}/ramametube-web:latest
+      - name: Run migration, then roll out new containers
+        uses: appleboy/ssh-action@v1.2.0
+        env:
+          IMAGE_NAMESPACE: ${{ secrets.DOCKER_USERNAME }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          envs: IMAGE_NAMESPACE,RELEASE_TAG
+          script: |
+            set -euo pipefail
+            cd /opt/ramametube
+            export BACKEND_IMAGE="${IMAGE_NAMESPACE}/ramametube-backend:${RELEASE_TAG}"
+            export WEB_IMAGE="${IMAGE_NAMESPACE}/ramametube-web:${RELEASE_TAG}"
+            docker compose pull migrate api worker beat web
+            docker compose run --rm migrate
+            docker compose up -d --remove-orphans
+            docker image prune -f
