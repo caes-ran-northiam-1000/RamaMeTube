@@ -71,3 +71,8 @@ npm run build
 ```
 
 Add regression tests for new navigation behavior, URL state, keyboard interactions, and any change to uploads or playback. For substantial layout changes, review at 1440px, 1024px, 768px and 390px widths in both Light and Dark modes.
+
+
+## Personal recommendations
+
+The home page includes a recommendation shelf backed by the private `GET /recommendations` endpoint. Suggestions use tags on the account's own favourite and watched videos as transparent interest signals; completed or previously watched videos are excluded. Accounts without enough signals receive a recent-items fallback. This is local, explainable ranking and does not send viewing history to a third-party recommendation service.

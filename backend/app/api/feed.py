@@ -8,6 +8,16 @@ from app.services import feed_service
 router = APIRouter(tags=["Feed"])
 
 
+@router.get("/recommendations")
+def recommendations(
+    user: CurrentUser,
+    db: DbSession,
+    limit: Annotated[int, Query(ge=1, le=30)] = 12,
+):
+    """Personalised suggestions from the caller's own watch history and tags."""
+    return feed_service.recommendations(db, user, limit=limit)
+
+
 @router.get("/feed")
 def feed(
     user: CurrentUser,
