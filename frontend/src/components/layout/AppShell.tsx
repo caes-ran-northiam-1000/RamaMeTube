@@ -71,7 +71,13 @@ export function AppShell() {
         userLabel={user?.display_name || user?.email || ""}
         onSignOut={signOut}
       />
-      {offline && <div className="banner" role="status">You're offline. Changes will sync when you reconnect.</div>}
+      {offline && <div className="banner" role="status">You're offline. {pending > 0 ? pending + " playback update(s) are safely queued on this device." : "Changes will sync when you reconnect."}</div>}
+      {!offline && pending > 0 && (
+        <div className="sync-banner" role="status">
+          <span>{pending} playback update(s) waiting to sync from this device.</span>
+          <button type="button" onClick={() => void flush()}>Sync now</button>
+        </div>
+      )}
       <div className="shell-body">
         <Sidebar collapsed={collapsed} />
         <div id="main" className="app-main" tabIndex={-1}>

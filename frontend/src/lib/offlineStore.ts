@@ -16,6 +16,8 @@ interface OfflineState {
   flush: () => Promise<number>;
 }
 
+let flushInFlight: Promise<number> | null = null;
+
 export const useOfflineStore = create<OfflineState>()(
   persist(
     (set, get) => ({
@@ -27,24 +29,30 @@ export const useOfflineStore = create<OfflineState>()(
         })),
 
       /** Sends queued progress. Entries that still fail stay queued. */
-      flush: async () => {
-        const entries = Object.values(get().queue);
-        let sent = 0;
-        for (const entry of entries) {
-          try {
-            await videosApi.saveProgress(entry.videoId, entry.positionSeconds, entry.durationSeconds);
-            set((s) => {
-              const next = { ...s.queue };
-              // Only drop the entry if nothing newer replaced it while the request ran.
-              if (next[entry.videoId]?.savedAt === entry.savedAt) delete next[entry.videoId];
-              return { queue: next };
-            });
-            sent += 1;
-          } catch {
-            // Keep it queued for the next attempt.
+      flush: () => {
+        if (flushInFlight) return flushInFlight;
+        flushInFlight = (async () => {
+          const entries = Object.values(get().queue);
+          let sent = 0;
+          for (const entry of entries) {
+            try {
+              await videosApi.saveProgress(entry.videoId, entry.positionSeconds, entry.durationSeconds);
+              set((s) => {
+                const next = { ...s.queue };
+                // Only drop the entry if nothing newer replaced it while the request ran.
+                if (next[entry.videoId]?.savedAt === entry.savedAt) delete next[entry.videoId];
+                return { queue: next };
+              });
+              sent += 1;
+            } catch {
+              // Keep it queued for the next attempt.
+            }
           }
-        }
-        return sent;
+          return sent;
+        })().finally(() => {
+          flushInFlight = null;
+        });
+        return flushInFlight;
       },
     }),
     {

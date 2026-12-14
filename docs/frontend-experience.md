@@ -96,3 +96,8 @@ The watch page can show suggested chapter stops generated from transcript timing
 ## Metadata suggestions
 
 The video editor can suggest tags from the same account's existing tag vocabulary. Ranking uses shared folder membership and overlapping title/description/filename terms; suggestions are optional and require an explicit click to add. No content is sent to an external AI service and no metadata is changed until the user saves the editor.
+
+
+## Offline progress sync
+
+The app shell is cached independently from private API responses and media streams. Playback updates queue locally by video and retain only the latest position. Multiple reconnect/manual sync triggers are coalesced into one in-flight pass; newer progress captured while a request is underway is not discarded. The shell displays queued updates and offers a manual retry while online. This does not make original video files available offline.

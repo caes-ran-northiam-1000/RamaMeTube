@@ -426,3 +426,9 @@ kbd {
 .tag-suggestions button { display: flex; flex-direction: column; gap: 3px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); text-align: left; font-size: 10px; font-weight: 750; }
 .tag-suggestions button:hover { border-color: var(--accent); background: var(--accent-soft); }
 .tag-suggestions small { color: var(--muted); font-size: 8px; font-weight: 500; }
+
+
+.sync-banner { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 9px 20px; border-bottom: 1px solid var(--border); background: var(--surface-soft); color: var(--muted); font-size: 11px; }
+.sync-banner button { min-height: 30px; padding: 5px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); color: var(--text); font-size: 10px; font-weight: 750; }
+.sync-banner button:hover { border-color: var(--accent); background: var(--accent-soft); }
+@media (max-width: 560px) { .sync-banner { align-items: flex-start; flex-direction: column; } }
