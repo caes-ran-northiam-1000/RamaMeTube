@@ -6,6 +6,7 @@ const services = [
   ["api_http", "API", "localhost:8000"],
   ["postgres_tcp", "PostgreSQL", "localhost:5432"],
   ["redis_tcp", "Redis", "localhost:6379"],
+  ["minio_http", "Media storage", "MinIO / local files"],
   ["worker", "Worker", "Celery processing"],
   ["beat", "Scheduler", "Celery beat"]
 ];
@@ -21,12 +22,14 @@ function renderHealth(data) {
   const state = data && data.services ? data.services : {};
   $("services").innerHTML = services.map(([key, label, detail]) => {
     const item = state[key];
-    const healthy = item === true || (item && item.running === true);
-    const known = item !== undefined;
-    const status = healthy ? "Running" : (known ? "Stopped / unavailable" : "Not reported");
+    const localStorage = key === "minio_http" && mode() === "native";
+    const healthy = localStorage || item === true || (item && item.running === true);
+    const known = item !== undefined || localStorage;
+    const status = localStorage ? "Local file storage" : (healthy ? "Running" : (known ? "Stopped / unavailable" : "Not reported"));
+    const description = localStorage ? "Project storage directory" : detail;
     const cls = healthy ? "good" : (known ? "bad" : "muted");
     return '<article class="service"><span class="dot ' + cls + '"></span><b>' + label +
-      '</b><small>' + detail + '</small><strong>' + status + '</strong></article>';
+      '</b><small>' + description + '</small><strong>' + status + '</strong></article>';
   }).join("");
   $("connection").textContent = data && data.ok ? "Healthy" : "Services need attention";
   $("connection").className = "pill " + (data && data.ok ? "good" : "bad");
@@ -39,6 +42,10 @@ async function call(action, service) {
     const result = await window.ramaControl.run(action, mode(), service);
     if (action === "status" || action === "start" || action === "restart") {
       renderHealth(result.health || result);
+    }
+    if (action === "stop") {
+      const status = await window.ramaControl.run("status", mode(), "api");
+      renderHealth(status.health || status);
     }
     if (action === "logs") $("logs").textContent = result.log || result.message || "No log output.";
     message(action + " completed.", false);

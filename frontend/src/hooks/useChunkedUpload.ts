@@ -26,27 +26,50 @@ async function withRetry<T>(fn: () => Promise<T>, signal: AbortSignal): Promise<
     } catch (err) {
       if (isAbort(err) || !isTransient(err) || attempt === MAX_ATTEMPTS) throw err;
       lastError = err;
+      if (signal.aborted) throw new DOMException("aborted", "AbortError");
       await new Promise<void>((resolve, reject) => {
-        const timer = window.setTimeout(resolve, 1000 * 2 ** (attempt - 1));
-        signal.addEventListener("abort", () => {
-          clearTimeout(timer);
+        const onAbort = () => {
+          window.clearTimeout(timer);
           reject(new DOMException("aborted", "AbortError"));
-        }, { once: true });
+        };
+        const timer = window.setTimeout(() => {
+          signal.removeEventListener("abort", onAbort);
+          resolve();
+        }, 1000 * 2 ** (attempt - 1));
+        signal.addEventListener("abort", onAbort, { once: true });
       });
     }
   }
   throw lastError;
 }
 
-async function runPool<T>(items: T[], limit: number, worker: (item: T) => Promise<void>): Promise<void> {
+async function runPool<T>(
+  items: T[],
+  limit: number,
+  worker: (item: T) => Promise<void>,
+  abortSiblings: () => void,
+): Promise<void> {
   let next = 0;
+  let failed = false;
+  let firstError: unknown;
   const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (next < items.length) {
+    while (next < items.length && !failed) {
       const item = items[next++];
-      await worker(item);
+      try {
+        await worker(item);
+      } catch (error) {
+        // Preserve the original failure while cancelling other in-flight chunks.
+        if (!failed) {
+          failed = true;
+          firstError = error;
+          abortSiblings();
+        }
+        return;
+      }
     }
   });
   await Promise.all(runners);
+  if (failed) throw firstError;
 }
 
 async function run(localId: string, file: File): Promise<void> {
@@ -89,7 +112,7 @@ async function run(localId: string, file: File): Promise<void> {
       await withRetry(() => videosApi.putChunk(uploadId!, index, blob, signal), signal);
       done += 1;
       store.update(localId, { progress: done / total });
-    });
+    }, () => controller.abort());
 
     const finished = await videosApi.finishUpload(uploadId);
     store.update(localId, { status: "processing", videoId: finished.video_id, progress: 1 });
@@ -104,6 +127,16 @@ async function run(localId: string, file: File): Promise<void> {
     }
   } finally {
     controllers.delete(localId);
+    const finalItem = useUploadStore.getState().items.find((item) => item.localId === localId);
+    // Keep the selected File only for paused/failed items that the user may retry.
+    // Successful, duplicate and cancelled uploads should release potentially large blobs.
+    if (!finalItem || !["paused", "failed"].includes(finalItem.status)) {
+      files.delete(localId);
+      if (finalItem?.uploadId) {
+        chunkSizes.delete(finalItem.uploadId);
+        totals.delete(finalItem.uploadId);
+      }
+    }
   }
 }
 

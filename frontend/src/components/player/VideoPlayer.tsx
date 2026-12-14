@@ -33,6 +33,8 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
   autoPlayRef.current = autoPlay;
   const [pendingLoopStart, setPendingLoopStart] = useState<number | null>(null);
   const [canSwitchQuality, setCanSwitchQuality] = useState(false);
+  const [playbackError, setPlaybackError] = useState<string | null>(null);
+  const [sourceAttempt, setSourceAttempt] = useState(0);
   useImperativeHandle(ref, () => ({ getVideo: () => videoRef.current }), []);
 
   const playing = usePlayerStore((s) => s.playing);
@@ -57,36 +59,49 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
+    let active = true;
     const src = videosApi.masterPlaylistUrl(info);
+    setPlaybackError(null);
     setCanSwitchQuality(Hls.isSupported());
 
     if (Hls.isSupported()) {
       const hls = new Hls({ capLevelToPlayerSize: true });
       hlsRef.current = hls;
+      hls.on(Hls.Events.ERROR, (_e, data) => {
+        if (data.fatal && active) {
+          setPlaybackError("This video stream could not be loaded. Check your connection and try again.");
+          hls.destroy();
+          if (hlsRef.current === hls) hlsRef.current = null;
+        }
+      });
       hls.loadSource(src);
       hls.attachMedia(video);
-      hls.on(Hls.Events.ERROR, (_e, data) => {
-        if (data.fatal) hls.destroy();
-      });
     } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
       video.src = src; // Safari plays HLS natively. Quality switching isn't available here.
+    } else {
+      setPlaybackError("This browser cannot play this video format. Try a current version of Safari, Chrome, or Firefox.");
     }
 
     const resume = info.resume_seconds;
     const onLoaded = () => {
       if (resume > 0 && resume < video.duration - 5) video.currentTime = resume;
-      if (autoPlayRef.current) void video.play().catch(() => undefined);
+      if (autoPlayRef.current) {
+        void video.play().catch(() => {
+          if (active) setPlaybackError("Playback was blocked by the browser. Press Play to start the video.");
+        });
+      }
     };
     video.addEventListener("loadedmetadata", onLoaded, { once: true });
 
     return () => {
+      active = false;
       video.removeEventListener("loadedmetadata", onLoaded);
       hlsRef.current?.destroy();
       hlsRef.current = null;
       video.removeAttribute("src");
       video.load();
     };
-  }, [info]);
+  }, [info, sourceAttempt]);
 
   // Apply the remembered volume, mute and speed.
   useEffect(() => {
@@ -103,7 +118,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
     if (!hls) return;
     const index = qualityLevelIndex(hls.levels, quality);
     if (index >= -1) hls.currentLevel = index;
-  }, [quality, info]);
+  }, [quality, info, sourceAttempt]);
 
   // A-B loop: when playback reaches the end point, jump back to the start.
   const onTimeUpdate = useCallback(() => {
@@ -122,8 +137,9 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
   const togglePlay = () => {
     const v = videoRef.current;
     if (!v) return;
-    if (v.paused) void v.play();
-    else v.pause();
+    if (v.paused) {
+      void v.play().catch(() => setPlaybackError("Playback could not start. Check the media connection and try again."));
+    } else v.pause();
   };
 
   const seekTo = (seconds: number) => {
@@ -173,8 +189,12 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
         playsInline
         preload="metadata"
         aria-label={title}
-        onPlay={() => setPlaying(true)}
+        onPlay={() => {
+          setPlaying(true);
+          setPlaybackError(null);
+        }}
         onPause={() => setPlaying(false)}
+        onError={() => setPlaybackError("The video could not be played. Check the stream and try again.")}
         onTimeUpdate={onTimeUpdate}
         onEnded={onEnded}
         onDurationChange={(e) => setDuration(e.currentTarget.duration || 0)}
@@ -184,6 +204,13 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
           if (video.muted !== muted) setMuted(video.muted);
         }}
       />
+
+      {playbackError && (
+        <div className="player-error" role="alert">
+          <p>{playbackError}</p>
+          <button type="button" onClick={() => setSourceAttempt((attempt) => attempt + 1)}>Try again</button>
+        </div>
+      )}
 
       <ProgressBar currentTime={currentTime} duration={duration} loop={loop} onSeek={seekTo} />
 

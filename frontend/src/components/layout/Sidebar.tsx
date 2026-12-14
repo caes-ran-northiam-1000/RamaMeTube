@@ -7,6 +7,9 @@ const ITEMS: { to: string; label: string; icon: IconName; end?: boolean }[] = [
   { to: "/collections", label: "Collections", icon: "collections" },
   { to: "/journal", label: "Journal", icon: "journal" },
   { to: "/upload", label: "Upload", icon: "upload" },
+  { to: "/search", label: "Search", icon: "search" },
+  { to: "/trash", label: "Trash", icon: "trash" },
+  { to: "/settings", label: "Settings", icon: "settings" },
 ];
 
 interface Props {

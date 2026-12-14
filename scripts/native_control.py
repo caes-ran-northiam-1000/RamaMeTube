@@ -48,11 +48,21 @@ def host_env() -> dict[str, str]:
 
 def run(args: list[str], *, cwd: Path = ROOT, env: dict[str, str] | None = None,
         check: bool = True, capture: bool = False, timeout: int = 120) -> subprocess.CompletedProcess[str]:
-    result = subprocess.run(args, cwd=cwd, env=env or host_env(), text=True,
-                            stdout=subprocess.PIPE if capture else None,
-                            stderr=subprocess.PIPE if capture else None, timeout=timeout)
+    if capture:
+        result = subprocess.run(args, cwd=cwd, env=env or host_env(), text=True,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
+    else:
+        # Keep stdout reserved for the controller's final JSON response so the
+        # Electron Control Center can reliably parse it.
+        ensure_state()
+        with (LOGS / "controller.log").open("a", encoding="utf-8") as log:
+            log.write(f"\\n[{time.strftime('%Y-%m-%d %H:%M:%S')}] {' '.join(args)}\\n")
+            result = subprocess.run(args, cwd=cwd, env=env or host_env(), text=True,
+                                    stdout=log, stderr=subprocess.STDOUT, timeout=timeout)
     if check and result.returncode:
-        detail = (result.stderr or result.stdout or "").strip() if capture else ""
+        detail = (result.stderr or result.stdout or "").strip() if capture else (
+            f"See {LOGS / 'controller.log'} for command output."
+        )
         raise RuntimeError(f"Command failed ({result.returncode}): {' '.join(args)} {detail}")
     return result
 
@@ -71,15 +81,25 @@ def load_env() -> dict[str, str]:
             values[key.strip()] = value.split(" #", 1)[0].strip().strip("\"'")
     return values
 
-def process_alive(pid: int, expected: str = "") -> bool:
+def process_alive(
+    pid: int,
+    expected: str = "",
+    expected_pgid: int | None = None,
+) -> bool:
     try:
         os.kill(pid, 0)
+        if expected_pgid is not None and os.getpgid(pid) != expected_pgid:
+            return False
     except (ProcessLookupError, PermissionError):
         return False
     if expected and sys.platform == "darwin":
         result = subprocess.run(["ps", "-p", str(pid), "-o", "command="],
                                 text=True, capture_output=True, check=False)
-        if result.returncode or expected not in (result.stdout or ""):
+        actual = (result.stdout or "").strip()
+        # npm is a Node CLI process on macOS; ps commonly prints node/npm-cli.js
+        # instead of the shell-facing "npm" executable name. Match the arguments.
+        expected_args = " ".join(expected.split()[1:])
+        if result.returncode or (expected_args and expected_args not in actual):
             return False
     return True
 
@@ -95,13 +115,22 @@ def read_pid(service: str) -> dict[str, Any] | None:
 def start_process(service: str, command: list[str], cwd: Path, env: dict[str, str]) -> dict[str, Any]:
     ensure_state()
     previous = read_pid(service)
-    if previous and process_alive(int(previous.get("pid", -1)), str(previous.get("command", ""))):
+    if previous and process_alive(
+        int(previous.get("pid", -1)),
+        str(previous.get("command", "")),
+        int(previous["pgid"]) if previous.get("pgid") is not None else None,
+    ):
         return {"service": service, "state": "running", "pid": previous["pid"], "already_running": True}
     log_path = LOGS / f"{service}.log"
     with log_path.open("a", encoding="utf-8") as log:
         child = subprocess.Popen(command, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                                  stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
-    info = {"pid": child.pid, "command": " ".join(command), "started_at": int(time.time())}
+    info = {
+        "pid": child.pid,
+        "pgid": os.getpgid(child.pid),
+        "command": " ".join(command),
+        "started_at": int(time.time()),
+    }
     (PIDS / f"{service}.json").write_text(json.dumps(info) + "\n", encoding="utf-8")
     return {"service": service, "state": "starting", "pid": child.pid}
 
@@ -111,7 +140,8 @@ def stop_process(service: str) -> dict[str, Any]:
     if not info:
         return {"service": service, "state": "stopped"}
     pid = int(info.get("pid", -1))
-    if not process_alive(pid, str(info.get("command", ""))):
+    expected_pgid = int(info["pgid"]) if info.get("pgid") is not None else None
+    if not process_alive(pid, str(info.get("command", "")), expected_pgid):
         path.unlink(missing_ok=True)
         return {"service": service, "state": "stopped"}
     try:
@@ -120,9 +150,9 @@ def stop_process(service: str) -> dict[str, Any]:
     except ProcessLookupError:
         pass
     deadline = time.time() + 8
-    while time.time() < deadline and process_alive(pid):
+    while time.time() < deadline and process_alive(pid, str(info.get("command", "")), expected_pgid):
         time.sleep(0.25)
-    if process_alive(pid):
+    if process_alive(pid, str(info.get("command", "")), expected_pgid):
         try:
             group = os.getpgid(pid)
             os.killpg(group, signal.SIGKILL) if group == pid else os.kill(pid, signal.SIGKILL)
@@ -248,8 +278,18 @@ def start_app_services(mode: str) -> dict[str, Any]:
     except Exception:
         stop_app_services()
         raise
-    time.sleep(2)
-    return {"mode": mode, "services": started, "health": health(mode)}
+    deadline = time.time() + 60
+    current_health = health(mode)
+    while not current_health["ok"] and time.time() < deadline:
+        time.sleep(1)
+        current_health = health(mode)
+    if not current_health["ok"]:
+        stop_app_services()
+        raise RuntimeError(
+            "The application services did not all become healthy within 60 seconds. "
+            "Inspect .ramametube-dev/logs/ for api, worker, beat and web startup errors."
+        )
+    return {"mode": mode, "services": started, "health": current_health}
 
 def stop(mode: str) -> dict[str, Any]:
     stopped = stop_app_services()
@@ -267,7 +307,13 @@ def health(mode: str) -> dict[str, Any]:
     services: dict[str, Any] = {}
     for service in APP_SERVICES:
         info = read_pid(service)
-        alive = bool(info and process_alive(int(info.get("pid", -1)), str(info.get("command", ""))))
+        alive = bool(
+            info and process_alive(
+                int(info.get("pid", -1)),
+                str(info.get("command", "")),
+                int(info["pgid"]) if info.get("pgid") is not None else None,
+            )
+        )
         services[service] = {"running": alive, "pid": info.get("pid") if alive and info else None}
     services["frontend_http"] = http_check("http://127.0.0.1:7000")
     services["api_http"] = http_check("http://127.0.0.1:8000/health")
@@ -275,27 +321,73 @@ def health(mode: str) -> dict[str, Any]:
     services["redis_tcp"] = tcp_check(6379)
     if mode == "hybrid":
         services["minio_http"] = http_check("http://127.0.0.1:9000/minio/health/live")
-    required = ["frontend_http", "api_http", "postgres_tcp", "redis_tcp"]
+    required = ["frontend_http", "api_http", "postgres_tcp", "redis_tcp", *APP_SERVICES]
     if mode == "hybrid":
         required.append("minio_http")
-    return {"mode": mode, "ok": all(services[key] for key in required), "services": services,
+    ok = all(
+        bool(services[key]) if isinstance(services.get(key), bool)
+        else bool(services.get(key, {}).get("running"))
+        for key in required
+    )
+    return {"mode": mode, "ok": ok, "services": services,
             "urls": {"app": "http://localhost:7000", "api_docs": "http://localhost:8000/docs",
                      "minio_console": "http://localhost:9001" if mode == "hybrid" else None}}
 
 def health_docker() -> dict[str, Any]:
     result = docker_compose("ps", "--format", "json", check=False, capture=True)
     containers = []
+    service_states: dict[str, Any] = {}
     for line in (result.stdout or "").splitlines():
         try:
             item = json.loads(line)
-            containers.append({"name": item.get("Service") or item.get("Name"),
-                               "state": item.get("State"), "status": item.get("Status")})
+            service = item.get("Service") or item.get("Name")
+            state = str(item.get("State") or "").lower()
+            containers.append({"name": service, "state": state, "status": item.get("Status")})
+            if service:
+                service_states[service] = {
+                    "running": state == "running",
+                    "status": item.get("Status") or state or "unknown",
+                }
         except json.JSONDecodeError:
             continue
-    services = {"containers": containers, "frontend_http": http_check("http://127.0.0.1:7000"),
-                "api_http": http_check("http://127.0.0.1:8000/health")}
-    return {"mode": "docker", "ok": services["frontend_http"] and services["api_http"],
-            "services": services, "urls": {"app": "http://localhost:7000", "api_docs": "http://localhost:8000/docs"}}
+    services = {
+        **service_states,
+        "frontend_http": http_check("http://127.0.0.1:7000"),
+        "api_http": http_check("http://127.0.0.1:8000/health"),
+        "minio_http": http_check("http://127.0.0.1:9000/minio/health/live"),
+    }
+    required = ["frontend_http", "api_http", "postgres", "redis", "minio", "worker", "beat", "minio_http"]
+    ok = all(
+        bool(services.get(key)) if isinstance(services.get(key), bool)
+        else bool(services.get(key, {}).get("running"))
+        for key in required
+    )
+    return {
+        "mode": "docker",
+        "ok": ok,
+        "services": services,
+        "containers": containers,
+        "urls": {
+            "app": "http://localhost:7000",
+            "api_docs": "http://localhost:8000/docs",
+            "minio_console": "http://localhost:9001",
+        },
+    }
+
+
+def wait_for_docker_health(timeout: int = 90) -> dict[str, Any]:
+    deadline = time.time() + timeout
+    current = health_docker()
+    while not current["ok"] and time.time() < deadline:
+        time.sleep(2)
+        current = health_docker()
+    if not current["ok"]:
+        raise RuntimeError(
+            f"Docker services did not become healthy within {timeout} seconds. "
+            "Inspect docker compose logs for the failed service."
+        )
+    return current
+
 
 def tail_log(service: str) -> dict[str, Any]:
     if service not in ALLOWED_LOG_SERVICES:
@@ -331,7 +423,7 @@ def main() -> None:
                 configure("docker")
                 docker_compose("up", "-d", "--build", "postgres", "redis", "minio", "minio-init",
                                "migrate", "api", "worker", "beat", "web")
-                result = health_docker()
+                result = wait_for_docker_health()
             elif args.action == "stop":
                 docker_compose("stop", check=False)
                 result = {"mode": "docker", "stopped": True, "data": "Named volumes retained; no volumes removed."}
@@ -340,7 +432,7 @@ def main() -> None:
                 configure("docker")
                 docker_compose("up", "-d", "--build", "postgres", "redis", "minio", "minio-init",
                                "migrate", "api", "worker", "beat", "web")
-                result = health_docker()
+                result = wait_for_docker_health()
             else:
                 result = health_docker()
         else:
