@@ -126,3 +126,8 @@ Settings lists account-scoped security events such as sign-ins, failed sign-ins,
 ## System diagnostics
 
 The authenticated `GET /system/diagnostics` endpoint reports status-only checks for API, database, Redis task broker, Celery worker and media storage. Network operations use short timeouts and failures are represented as unavailable rather than exposing internal exception messages. Settings can refresh the check on demand. This is an operational snapshot, not a monitoring replacement or a guarantee that a background task will finish.
+
+
+## Pale-blue navigation and input surfaces
+
+The desktop sidebar, top search bar, Search-page input, and Control Center project-path address display use the requested pale blue `rgb(233, 243, 253)` (`#E9F3FD`). Dark blue text and borders preserve legibility, and the active navigation accent remains distinct.

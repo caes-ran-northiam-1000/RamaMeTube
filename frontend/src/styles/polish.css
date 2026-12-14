@@ -31,12 +31,12 @@ h1, h2, h3, p { text-wrap: pretty; }
 .brand-light { color: var(--accent); }
 .topbar-search { max-width: 680px; height: 42px; }
 .topbar-search input[type="search"] {
-  height: 42px; border-radius: 14px 0 0 14px; border: 1px solid var(--border);
-  border-right: 0; background: var(--bg); padding: 0 16px; font-size: 13px;
+  height: 42px; border-radius: 14px 0 0 14px; border: 1px solid var(--panel-border);
+  border-right: 0; background: var(--panel-bg); color: var(--panel-text); padding: 0 16px; font-size: 13px;
 }
-.topbar-search input[type="search"]:focus { background: var(--surface); border-color: var(--accent); }
-.topbar-search input::placeholder { color: var(--muted); opacity: .85; }
-.search-submit { width: 54px; height: 42px; border: 1px solid var(--border); border-radius: 0 14px 14px 0; background: var(--surface-soft); }
+.topbar-search input[type="search"]:focus { background: var(--panel-bg); border-color: var(--focus); }
+.topbar-search input::placeholder { color: #5a6d80; opacity: 1; }
+.search-submit { width: 54px; height: 42px; border: 1px solid var(--panel-border); border-radius: 0 14px 14px 0; background: var(--panel-bg); color: var(--panel-text); }
 .search-submit:hover { background: var(--accent-soft); border-color: var(--border); }
 .topbar-end { min-width: 260px; gap: 10px; }
 .command-trigger {
@@ -186,13 +186,13 @@ kbd {
 .search-intro p { max-width: 600px; margin: 12px 0 0; color: var(--muted); font-size: 13px; line-height: 1.7; }
 .search-form-premium {
   display: flex; align-items: center; gap: 12px; min-height: 66px; padding: 9px 10px 9px 20px;
-  border: 1px solid var(--border); border-radius: 20px; background: var(--surface);
-  box-shadow: var(--shadow-soft);
+  border: 1px solid var(--panel-border); border-radius: 20px; background: var(--panel-bg);
+  color: var(--panel-text); box-shadow: var(--shadow-soft);
 }
 .search-form-premium > .icon { flex: 0 0 auto; color: var(--accent); }
-.search-form-premium input { min-width: 0; height: 46px; padding: 0; border: 0; outline: 0; background: transparent; box-shadow: none; font-size: 14px; }
+.search-form-premium input { min-width: 0; height: 46px; padding: 0; border: 0; outline: 0; background: transparent; color: var(--panel-text); box-shadow: none; font-size: 14px; }
 .search-form-premium input:focus { border: 0; outline: 0; }
-.search-form-premium input::placeholder { color: var(--muted); opacity: .8; }
+.search-form-premium input::placeholder { color: #5a6d80; opacity: 1; }
 .search-form-premium .search-submit-premium { min-width: 94px; min-height: 44px; border: 0; border-radius: 13px; background: var(--accent); color: white; font-size: 12px; font-weight: 760; }
 .search-form-premium .search-submit-premium:hover { background: var(--accent-strong); }
 .search-clear { min-width: 32px; min-height: 32px; padding: 0; border: 0; border-radius: 50%; background: var(--surface-soft); font-size: 18px; }
@@ -492,3 +492,33 @@ kbd {
 .diagnostics-list small { color: var(--muted); font-size: 9px; }
 .diagnostics-list b { color: var(--muted); font-size: 9px; font-weight: 700; }
 .diagnostics-note { margin: 0; color: var(--muted); font-size: 9px; }
+
+
+/* User-selected pale-blue workspace surfaces (#E9F3FD). */
+.sidebar {
+  background: var(--panel-bg);
+  color: var(--panel-text);
+  border-right-color: var(--panel-border);
+}
+.sidebar .sidebar-heading { color: #5a6d80; }
+.sidebar .side-link { color: #40566d; }
+.sidebar .side-link:hover { background: #dbeafa; color: #20364b; }
+.sidebar .side-link.active { background: var(--accent-soft); color: var(--accent-strong); }
+.sidebar .sidebar-note { background: #f5f9fe; border-color: var(--panel-border); color: var(--panel-text); }
+.address-bar, .browser-address-bar {
+  min-height: 40px;
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  background: var(--panel-bg);
+  color: var(--panel-text);
+}
+.address-bar input, .browser-address-bar input {
+  background: transparent;
+  color: var(--panel-text);
+  border: 0;
+  box-shadow: none;
+}
+.address-bar input::placeholder, .browser-address-bar input::placeholder {
+  color: #5a6d80;
+  opacity: 1;
+}
