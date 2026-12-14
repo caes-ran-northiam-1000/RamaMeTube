@@ -472,3 +472,23 @@ kbd {
 .security-activity-copy strong { color: var(--text); font-size: 11px; font-weight: 720; text-transform: capitalize; }
 .security-activity-copy time { color: var(--muted); font-size: 9px; }
 .security-activity-note { margin: 0; color: var(--muted); font-size: 9px; }
+
+
+.diagnostics-panel header h2 { margin: 0; }
+.diagnostics-panel header p { margin: 5px 0 0; font-size: 10px; }
+.diagnostics-summary { display: flex; flex-direction: column; gap: 4px; padding: 11px 13px; border-radius: 11px; background: var(--surface-soft); }
+.diagnostics-summary strong { font-size: 11px; }
+.diagnostics-summary span { color: var(--muted); font-size: 9px; }
+.diagnostics-summary.healthy { background: color-mix(in srgb, var(--success) 12%, var(--surface)); }
+.diagnostics-summary.degraded { background: color-mix(in srgb, var(--warning) 14%, var(--surface)); }
+.diagnostics-list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.diagnostics-list li { display: grid; grid-template-columns: 10px minmax(0,1fr) auto; align-items: center; gap: 10px; padding: 10px 2px; border-bottom: 1px solid var(--border); }
+.diagnostics-list li:last-child { border-bottom: 0; }
+.diagnostics-dot { width: 8px; height: 8px; border-radius: 50%; }
+.diagnostics-dot.healthy { background: var(--success); }
+.diagnostics-dot.unavailable { background: var(--danger); }
+.diagnostics-list li > span:nth-child(2) { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.diagnostics-list strong { font-size: 10px; }
+.diagnostics-list small { color: var(--muted); font-size: 9px; }
+.diagnostics-list b { color: var(--muted); font-size: 9px; font-weight: 700; }
+.diagnostics-note { margin: 0; color: var(--muted); font-size: 9px; }

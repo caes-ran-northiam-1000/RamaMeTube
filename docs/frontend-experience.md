@@ -121,3 +121,8 @@ Settings displays the quota total, original-video bytes, generated rendition byt
 ## Account security activity
 
 Settings lists account-scoped security events such as sign-ins, failed sign-ins, password changes, two-factor changes and device revocations. The API returns only an event identifier, action key and timestamp. It deliberately omits IP addresses, user-agent strings, session identifiers, tokens and the underlying audit metadata.
+
+
+## System diagnostics
+
+The authenticated `GET /system/diagnostics` endpoint reports status-only checks for API, database, Redis task broker, Celery worker and media storage. Network operations use short timeouts and failures are represented as unavailable rather than exposing internal exception messages. Settings can refresh the check on demand. This is an operational snapshot, not a monitoring replacement or a guarantee that a background task will finish.

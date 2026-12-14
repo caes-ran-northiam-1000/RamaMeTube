@@ -5,7 +5,7 @@ from pydantic import BaseModel
 
 from app.core.request import get_client_ip
 from app.dependencies import CurrentDevice, CurrentUser, DbSession
-from app.services import audit_service, auth_service, export_service, quota_service
+from app.services import audit_service, auth_service, diagnostics_service, export_service, quota_service
 
 router = APIRouter(tags=["Storage"])
 
@@ -34,6 +34,12 @@ def start_export(user: CurrentUser, db: DbSession):
 @router.get("/storage/export/{job_id}")
 def export_status(job_id: str, user: CurrentUser, db: DbSession):
     return export_service.status(db, user, job_id)
+
+
+@router.get("/system/diagnostics")
+def system_diagnostics(user: CurrentUser):
+    # Health details are intentionally status-only; no hostnames, credentials or secrets.
+    return diagnostics_service.snapshot()
 
 
 @router.get("/account/activity")
