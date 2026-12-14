@@ -10,6 +10,7 @@ The full product and system design lives in [`docs/RamaMeTubeDesign.md`](docs/Ra
 
 - **Private accounts and device sessions**, with Argon2 password hashing, short-lived access tokens, refresh-token rotation, and optional TOTP two-factor authentication.
 - **Resumable uploads** with chunk handling, storage quotas, and duplicate detection.
+- **Persistent upload recovery** remembers the upload queue and keeps selected files in browser-local IndexedDB. A reload can resume from the server's acknowledged chunks; reselect the same file if browser storage has been cleared or is unavailable.
 - **Adaptive video playback** through FFmpeg-generated HLS renditions, thumbnails, and previews.
 - **Transcript browsing** with searchable, timestamped lines that jump directly to the matching moment. Automatic speech transcription is optional and disabled by default; generated transcripts are shown when available.
 - **Library and discovery** with grid/list views, seeded shuffle feed, favorites, collections, and search.
@@ -156,6 +157,12 @@ AGE_RECIPIENT="age1..." make backup-db
 ```
 
 The encrypted backup is placed under `./backups/ramametube` by default. To decrypt a backup later, use the matching private key with `age -d -i ~/ramametube-backup-key.txt backup-file.age | gunzip`. Back up the private key separately; the encrypted archive is not recoverable without it. Optional media mirroring is documented in `infra/backup/backup.sh` and is explicitly unencrypted.
+
+
+
+### Upload recovery and local file retention
+
+The upload queue is remembered in this browser. While an upload is unfinished, its selected file is stored locally in IndexedDB and the server remains the source of truth for received chunks. The file is not copied into the cloud until the normal upload request sends its chunks. Signing out clears the local upload queue and retained file data. Browser privacy settings, quota limits, or clearing site data can remove local copies; when that happens, choose the original file again (its name and size, plus its modified time when available, must match) to continue. Server upload sessions expire after 24 hours of inactivity.
 
 ## Configuration and data
 

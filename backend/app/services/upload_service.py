@@ -15,8 +15,8 @@ from app.models.video import Video, VideoStatus
 from app.storage import paths
 from app.storage.base import get_storage
 
-SCRATCH_ROOT = "/var/tmp/ramametube"          # matches the volume in docker-compose.yml
-SESSION_TTL = timedelta(hours=24)              # database-schema.md: expired sessions deleted after 24 h
+SCRATCH_ROOT = "/var/tmp/ramametube"
+SESSION_TTL = timedelta(hours=24)
 
 
 def _now() -> datetime:
@@ -78,7 +78,6 @@ def init_upload(
         if duplicate is not None:
             return {"duplicate": True, "video_id": duplicate.public_id}
 
-    # Atomic quota reservation: succeeds only if the new total fits (database-schema.md).
     reserved = db.execute(
         update(User)
         .where(User.id == user.id, User.used_bytes + size_bytes <= User.quota_bytes)
@@ -122,6 +121,9 @@ def init_upload(
 def get_status(db: Session, user: User, upload_id: str) -> dict:
     session = _owned_session(db, user, upload_id)
     missing = sorted(set(range(session.total_chunks)) - set(session.received_chunks))
+    video_public_id = None
+    if session.video_id is not None:
+        video_public_id = db.scalar(select(Video.public_id).where(Video.id == session.video_id))
     return {
         "upload_id": str(session.id),
         "status": session.status.value,
@@ -129,6 +131,7 @@ def get_status(db: Session, user: User, upload_id: str) -> dict:
         "received_chunks": sorted(session.received_chunks),
         "missing_chunks": missing,
         "chunk_size": session.chunk_size,
+        "video_id": video_public_id,
     }
 
 
@@ -155,7 +158,7 @@ def store_chunk(
     if chunk_sha256 and hashlib.sha256(data).hexdigest() != chunk_sha256:
         raise AppError("Chunk checksum does not match")
     if index in session.received_chunks:
-        db.rollback()          # already stored: re-sending is a no-op
+        db.rollback()
         return
 
     with open(session.tmp_path, "r+b") as handle:
@@ -163,7 +166,7 @@ def store_chunk(
         handle.write(data)
 
     session.received_chunks = [*session.received_chunks, index]
-    session.expires_at = _now() + SESSION_TTL       # activity keeps the upload alive
+    session.expires_at = _now() + SESSION_TTL
     db.commit()
 
 
@@ -208,7 +211,7 @@ def finish(db: Session, user: User, upload_id: str) -> dict:
         content_hash=digest.hexdigest(),
     )
     db.add(video)
-    db.flush()                                   # assigns video.public_id
+    db.flush()
 
     key = paths.original_key(user.public_id, video.public_id, ext)
     get_storage().put_file(key, session.tmp_path, content_type=session.content_type)

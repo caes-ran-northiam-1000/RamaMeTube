@@ -2,7 +2,7 @@ import hashlib
 import os
 
 PASSWORD = "a-long-test-password"
-CHUNK = 1024 * 1024  # UPLOAD_CHUNK_MB=1 in conftest
+CHUNK = 1024 * 1024
 
 
 def test_transcode_tasks_use_a_queue_the_worker_consumes():
@@ -39,13 +39,18 @@ def test_single_chunk_upload_creates_a_processing_video(client, make_user, queue
     assert done.status_code == 202
     assert done.json()["status"] == "processing"
 
+    resumed = client.get(f"/videos/upload/{init['upload_id']}", headers=user["headers"])
+    assert resumed.status_code == 200
+    assert resumed.json()["status"] == "complete"
+    assert resumed.json()["video_id"] == done.json()["video_id"]
+
     names = [name for name, _args in queued_tasks]
     assert "workers.transcode.process_video" in names
 
 
 def test_multi_chunk_upload_and_missing_chunk_is_reported(client, make_user):
     user = make_user("chunks@example.com")
-    size = 2 * CHUNK + 512 * 1024  # three chunks, the last one half-size
+    size = 2 * CHUNK + 512 * 1024
     data = os.urandom(size)
 
     init = _init(client, user["headers"], size=size).json()
@@ -78,8 +83,8 @@ def test_wrong_chunk_size_is_rejected(client, make_user):
     user = make_user("size@example.com")
     init = _init(client, user["headers"], size=1000).json()
 
-    r = _put(client, user["headers"], init["upload_id"], 0, b"short")
-    assert r.status_code == 400
+    response = _put(client, user["headers"], init["upload_id"], 0, b"short")
+    assert response.status_code == 400
 
 
 def test_checksum_mismatch_is_rejected(client, make_user):
@@ -87,32 +92,32 @@ def test_checksum_mismatch_is_rejected(client, make_user):
     data = os.urandom(1000)
     init = _init(client, user["headers"], size=len(data)).json()
 
-    r = client.put(
+    response = client.put(
         f"/videos/upload/{init['upload_id']}",
         content=data,
         headers={**user["headers"], "X-Chunk-Index": "0", "X-Chunk-SHA256": "0" * 64},
     )
-    assert r.status_code == 400
+    assert response.status_code == 400
 
 
 def test_disallowed_extension_is_refused(client, make_user):
     user = make_user("ext@example.com")
-    r = _init(client, user["headers"], filename="malware.exe")
-    assert r.status_code == 415
+    response = _init(client, user["headers"], filename="malware.exe")
+    assert response.status_code == 415
 
 
 def test_quota_is_enforced_at_init(client, make_user, user_row):
     user = make_user("quota@example.com")
-    from app.db.session import SessionLocal
     from app.models.user import User
+    from app.db.session import SessionLocal
 
     with SessionLocal() as db:
         db.query(User).filter(User.email == "quota@example.com").update({"quota_bytes": 500})
         db.commit()
 
-    r = _init(client, user["headers"], size=1000)
-    assert r.status_code == 413
-    assert r.json()["error"]["code"] == "quota_exceeded"
+    response = _init(client, user["headers"], size=1000)
+    assert response.status_code == 413
+    assert response.json()["error"]["code"] == "quota_exceeded"
 
 
 def test_abort_releases_reserved_quota(client, make_user, user_row):
@@ -141,5 +146,5 @@ def test_duplicate_content_is_detected_before_upload(client, make_user, make_vid
                      content_hash=digest, size_bytes=10))
         db.commit()
 
-    r = _init(client, user["headers"], sha=digest)
-    assert r.json()["duplicate"] is True
+    response = _init(client, user["headers"], sha=digest)
+    assert response.json()["duplicate"] is True

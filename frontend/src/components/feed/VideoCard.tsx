@@ -17,12 +17,12 @@ function useThumb(videoId: string, enabled: boolean): string | null {
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
-    videosApi
-      .thumbObjectUrl(videoId)
-      .then((url) => !cancelled && setSrc(url))
+    videosApi.retainThumbObjectUrl(videoId)
+      .then((url) => { if (!cancelled) setSrc(url); })
       .catch(() => {});
     return () => {
       cancelled = true;
+      videosApi.releaseThumbObjectUrl(videoId);
     };
   }, [videoId, enabled]);
   return src;
@@ -37,7 +37,7 @@ export function VideoCard({ video }: { video: CardData }) {
 
   return (
     <li className="video-card">
-      <Link to={`/videos/${video.id}`} aria-label={`${video.title}, ${formatDurationWords(duration)}`}>
+      <Link to={"/videos/" + video.id} aria-label={video.title + ", " + formatDurationWords(duration)}>
         <div className="thumb">
           {thumb ? (
             <img
@@ -49,7 +49,7 @@ export function VideoCard({ video }: { video: CardData }) {
           ) : <div className="thumb-placeholder" aria-hidden="true" />}
           {duration > 0 && <span className="duration">{formatTime(duration)}</span>}
           {!!video.watch_percent && video.watch_percent > 0 && (
-            <span className="progress" style={{ width: `${Math.min(100, video.watch_percent)}%` }} aria-hidden="true" />
+            <span className="progress" style={{ width: Math.min(100, video.watch_percent) + "%" }} aria-hidden="true" />
           )}
         </div>
         <h3 className="card-title">{video.title}</h3>

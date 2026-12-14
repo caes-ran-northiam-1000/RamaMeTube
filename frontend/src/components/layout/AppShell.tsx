@@ -1,10 +1,12 @@
 import { Outlet, useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { authApi } from "../../api/auth";
+import { videosApi } from "../../api/videos";
 import { useAuthStore } from "../../store/authStore";
 import { useOfflineStatus } from "../../hooks/useOfflineStatus";
 import { useOfflineStore } from "../../lib/offlineStore";
 import { safeStorage } from "../../lib/safeStorage";
+import { clearUploadSession } from "../../hooks/useChunkedUpload";
 import { TopBar } from "./TopBar";
 import { Sidebar } from "./Sidebar";
 import { BottomNav } from "./BottomNav";
@@ -14,11 +16,11 @@ const SIDEBAR_KEY = "rmt-sidebar";
 
 export function AppShell() {
   const navigate = useNavigate();
-  const user = useAuthStore((s) => s.user);
-  const clear = useAuthStore((s) => s.clear);
+  const user = useAuthStore((state) => state.user);
+  const clear = useAuthStore((state) => state.clear);
   const offline = useOfflineStatus();
-  const flush = useOfflineStore((s) => s.flush);
-  const pending = useOfflineStore((s) => Object.keys(s.queue).length);
+  const flush = useOfflineStore((state) => state.flush);
+  const pending = useOfflineStore((state) => Object.keys(state.queue).length);
   const [collapsed, setCollapsed] = useState(() => safeStorage.getItem(SIDEBAR_KEY) === "collapsed");
 
   useEffect(() => {
@@ -34,9 +36,9 @@ export function AppShell() {
   }, [offline, pending, flush]);
 
   function signOut() {
-    // Revokes the server session (and the refresh cookie in cookie mode). Best effort, so sign-out works offline.
-    // The request is sent synchronously before clear() empties the access token.
     void authApi.logout().catch(() => {});
+    clearUploadSession();
+    videosApi.clearThumbCache();
     clear();
     navigate("/login", { replace: true });
   }
@@ -45,7 +47,7 @@ export function AppShell() {
     <div className="app-shell">
       <a href="#main" className="skip-link">Skip to content</a>
       <TopBar
-        onToggleSidebar={() => setCollapsed((c) => !c)}
+        onToggleSidebar={() => setCollapsed((value) => !value)}
         userLabel={user?.display_name || user?.email || ""}
         onSignOut={signOut}
       />
