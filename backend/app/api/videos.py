@@ -22,6 +22,14 @@ class VideoPatchIn(BaseModel):
     tags: list[str] | None = None
 
 
+class BulkVideoPatchIn(BaseModel):
+    video_ids: list[str] = Field(min_length=1, max_length=100)
+    folder_path: str | None = Field(default=None, max_length=1024)
+    is_favorite: bool | None = None
+    watch_later: bool | None = None
+    tags: list[str] | None = Field(default=None, max_length=30)
+
+
 class ProgressIn(BaseModel):
     position_seconds: float = Field(ge=0)
     duration_seconds: float | None = Field(default=None, ge=0)
@@ -39,7 +47,16 @@ def list_videos(
     return video_service.list_videos(db, user, mode=mode, folder=folder, limit=limit, cursor=cursor)
 
 
-# Declared before /videos/{video_id} so "duplicates" is not read as an id.
+@router.patch("/videos/bulk")
+def bulk_update_videos(body: BulkVideoPatchIn, user: CurrentUser, db: DbSession):
+    changes = body.model_dump(exclude={"video_ids"}, exclude_unset=True)
+    if not changes:
+        from app.core.errors import AppError
+        raise AppError("Choose at least one bulk action")
+    return video_service.bulk_update_videos(db, user, body.video_ids, changes)
+
+
+# Declared before /videos/{video_id} so literal routes are not read as ids.
 @router.get("/videos/duplicates")
 def duplicates(user: CurrentUser, db: DbSession):
     return duplicate_service.groups_for_user(db, user)

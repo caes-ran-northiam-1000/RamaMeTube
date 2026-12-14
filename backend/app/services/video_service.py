@@ -267,3 +267,51 @@ def capture_frame(db: Session, user: User, video_id: str, seconds: float) -> byt
     if proc.returncode != 0 or not proc.stdout:
         raise AppError("Could not capture that frame")
     return proc.stdout
+
+
+
+def bulk_update_videos(db: Session, user: User, video_ids: list[str], data: dict) -> dict:
+    """Apply a bounded metadata update to a set of videos owned by one account."""
+    ids = list(dict.fromkeys(video_ids))
+    if not ids:
+        raise AppError("Select at least one video")
+    if len(ids) > 100:
+        raise AppError("Bulk actions are limited to 100 videos")
+
+    rows = db.scalars(
+        select(Video).where(
+            Video.user_id == user.id,
+            Video.deleted_at.is_(None),
+            Video.public_id.in_(ids),
+        )
+    ).all()
+    by_id = {video.public_id: video for video in rows}
+    missing = [video_id for video_id in ids if video_id not in by_id]
+    if missing:
+        from app.core.errors import NotFound
+        raise NotFound("Some videos were not found", details={"missing": missing})
+
+    folder = data.get("folder_path")
+    if folder is not None:
+        folder = folder.strip()
+        if not folder.startswith("/") or ".." in folder.split("/"):
+            raise AppError("Folder must start with '/' and may not contain '..'")
+        folder = folder.rstrip("/") or "/"
+
+    tags = data.get("tags")
+    if tags is not None and (len(tags) > 30 or any(len(tag) > 64 for tag in tags)):
+        raise AppError("Use at most 30 tags, each no longer than 64 characters")
+
+    for video in rows:
+        if folder is not None:
+            video.folder_path = folder
+        if data.get("is_favorite") is not None:
+            video.is_favorite = data["is_favorite"]
+        if data.get("watch_later") is not None:
+            video.watch_later = data["watch_later"]
+        if tags is not None:
+            _sync_tags(db, user, video, tags)
+        video.updated_at = _now()
+
+    db.commit()
+    return {"updated": len(rows), "video_ids": ids}

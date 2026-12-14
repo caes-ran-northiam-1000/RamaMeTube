@@ -28,7 +28,12 @@ function useThumb(videoId: string, enabled: boolean): string | null {
   return src;
 }
 
-export function VideoCard({ video }: { video: CardData }) {
+export function VideoCard({ video, selectable = false, selected = false, onToggleSelect }: {
+  video: CardData;
+  selectable?: boolean;
+  selected?: boolean;
+  onToggleSelect?: (id: string) => void;
+}) {
   const [useFallback, setUseFallback] = useState(!video.thumb_url);
   useEffect(() => setUseFallback(!video.thumb_url), [video.thumb_url]);
   const fallbackThumb = useThumb(video.id, useFallback);
@@ -36,7 +41,16 @@ export function VideoCard({ video }: { video: CardData }) {
   const duration = video.duration_seconds ?? 0;
 
   return (
-    <li className="video-card">
+    <li className={selected ? "video-card is-selected" : "video-card"}>
+      {selectable && onToggleSelect && (
+        <button
+          type="button"
+          className="video-card-select"
+          aria-label={selected ? "Deselect " + video.title : "Select " + video.title}
+          aria-pressed={selected}
+          onClick={() => onToggleSelect(video.id)}
+        >{selected ? "✓" : ""}</button>
+      )}
       <Link to={"/videos/" + video.id} aria-label={video.title + ", " + formatDurationWords(duration)}>
         <div className="thumb">
           {thumb ? (

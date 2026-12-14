@@ -58,6 +58,8 @@ export const videosApi = {
   list: (params: VideoListParams = {}) => request<VideoList>("/videos", { query: { ...params } }),
   duplicates: () => request<{ groups: { content_hash: string; videos: { video_id: string; title: string; size_bytes: number; created_at: string }[] }[] }>("/videos/duplicates"),
   get: (videoId: string) => request<VideoDetail>("/videos/" + videoId),
+  bulkUpdate: (videoIds: string[], patch: { folder_path?: string; is_favorite?: boolean; watch_later?: boolean; tags?: string[] }) =>
+    request<{ updated: number; video_ids: string[] }>("/videos/bulk", { method: "PATCH", json: { video_ids: videoIds, ...patch } }),
   update: (videoId: string, patch: { title?: string; folder_path?: string; is_favorite?: boolean; watch_later?: boolean; tags?: string[] }) =>
     request<VideoDetail>("/videos/" + videoId, { method: "PATCH", json: patch }),
   moveToTrash: (videoId: string) => request<void>("/videos/" + videoId, { method: "DELETE" }),

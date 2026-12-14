@@ -76,3 +76,8 @@ Add regression tests for new navigation behavior, URL state, keyboard interactio
 ## Personal recommendations
 
 The home page includes a recommendation shelf backed by the private `GET /recommendations` endpoint. Suggestions use tags on the account's own favourite and watched videos as transparent interest signals; completed or previously watched videos are excluded. Accounts without enough signals receive a recent-items fallback. This is local, explainable ranking and does not send viewing history to a third-party recommendation service.
+
+
+## Bulk library actions
+
+Library multi-select supports up to 100 videos per operation. Updates are scoped to the signed-in user's live videos and applied in one database transaction. Available actions include favourite status, Watch later, folder movement and tag replacement. Bulk changes do not delete originals or bypass the trash workflow.
