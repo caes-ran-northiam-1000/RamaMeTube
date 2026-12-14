@@ -23,6 +23,7 @@ export interface TrashItem { video_id: string; title: string; size_bytes: number
 export interface TagCount { name: string; count: number; }
 export interface TranscriptSegment { id: number; language: string; start_seconds: number; end_seconds: number; text: string; }
 export interface TranscriptPage { items: TranscriptSegment[]; total: number; }
+export interface SuggestedChapter { title: string; start_seconds: number; reason: "opening" | "pause" | "interval"; }
 export interface SearchHit {
   kind: "video" | "tag" | "note" | "journal" | "transcript";
   video_id: string;
@@ -64,6 +65,7 @@ export const videosApi = {
     request<VideoDetail>("/videos/" + videoId, { method: "PATCH", json: patch }),
   moveToTrash: (videoId: string) => request<void>("/videos/" + videoId, { method: "DELETE" }),
   playback: (videoId: string) => request<PlaybackInfo>("/videos/" + videoId + "/stream"),
+  chapters: (videoId: string) => request<{ items: SuggestedChapter[]; source_count: number }>("/videos/" + videoId + "/chapters"),
   transcript: (videoId: string, params: { q?: string; limit?: number; offset?: number } = {}) =>
     request<TranscriptPage>("/videos/" + videoId + "/transcript", { query: params }),
   masterPlaylistUrl: (info: PlaybackInfo) => API_BASE + info.master_url,

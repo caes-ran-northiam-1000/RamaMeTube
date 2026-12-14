@@ -86,3 +86,8 @@ Library multi-select supports up to 100 videos per operation. Updates are scoped
 ## Persistent playback queue
 
 The Up Next queue is stored locally using the app's guarded local-storage adapter. Queue order survives page refreshes and app restarts on the same browser profile. Clearing site data or using a different browser/device clears that local queue; it is not synchronised to the server. Queue items continue to be consumed by the existing end-of-playback flow.
+
+
+## Transcript chapters
+
+The watch page can show suggested chapter stops generated from transcript timing. The current chaptering heuristic uses longer silences and long section intervals, with a short transcript excerpt as the label. It does not claim semantic understanding or modify the source transcript. Each suggestion is a direct seek action; transcript text search remains separately available.

@@ -105,6 +105,12 @@ def get_transcript(
     }
 
 
+@router.get("/videos/{video_id}/chapters")
+def suggested_chapters(video_id: str, user: CurrentUser, db: DbSession):
+    from app.services.transcript_service import suggest_chapters
+    return suggest_chapters(db, user, video_id)
+
+
 @router.patch("/videos/{video_id}")
 def patch_video(video_id: str, body: VideoPatchIn, user: CurrentUser, db: DbSession):
     return video_service.update_video(db, user, video_id, body.model_dump(exclude_unset=True))
