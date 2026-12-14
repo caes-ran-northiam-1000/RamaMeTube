@@ -434,3 +434,10 @@ kbd {
 @media (max-width: 560px) { .sync-banner { align-items: flex-start; flex-direction: column; } }
 
 .sidebar .side-link.active { background: var(--accent-soft); color: var(--accent-strong); }
+
+
+.upload-queue-toolbar { align-items: center; gap: 12px; flex-wrap: wrap; }
+.upload-queue-toolbar > .row { gap: 7px; flex-wrap: wrap; }
+.upload-queue-toolbar button { min-height: 32px; padding: 6px 10px; border-radius: 9px; font-size: 10px; }
+.upload-item .row > button[aria-label^="Move"] { min-width: 30px; min-height: 30px; padding: 4px 7px; }
+.upload-item .row > button[aria-label^="Move"]:disabled { opacity: .35; }

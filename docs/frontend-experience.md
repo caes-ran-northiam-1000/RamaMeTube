@@ -106,3 +106,8 @@ The app shell is cached independently from private API responses and media strea
 ## Pale-blue navigation and input surfaces
 
 The side navigation panel, top search field, full Search-page input surface and project-location address display use the shared `--panel-bg` token: `rgb(233, 243, 253)` (hex `#E9F3FD`). The panel text and border tokens remain dark/high-contrast and are intentionally consistent in both light and dark themes so this user-selected pale-blue surface is retained.
+
+
+## Upload scheduling and priority
+
+Uploads are scheduled in the order shown in the queue with at most two files uploading concurrently. Each file retains bounded chunk concurrency. Queued and paused files can be reordered to change which starts next; active uploads are not interrupted by reordering. Pause all and Resume available operate on all files whose original is available in the current browser session. Files missing from IndexedDB still require the original file to be reselected.

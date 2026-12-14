@@ -33,6 +33,7 @@ interface UploadState {
   clearFinished: () => void;
   clearAll: () => void;
   recoverInterrupted: () => void;
+  move: (from: number, to: number) => void;
 }
 
 const FINISHED: UploadStatus[] = ["ready", "duplicate", "failed", "cancelled"];
@@ -49,6 +50,16 @@ export const useUploadStore = create<UploadState>()(
       remove: (localId) => set((state) => ({ items: state.items.filter((item) => item.localId !== localId) })),
       clearFinished: () => set((state) => ({ items: state.items.filter((item) => !FINISHED.includes(item.status)) })),
       clearAll: () => set({ items: [] }),
+      move: (from, to) =>
+        set((state) => {
+          if (from < 0 || from >= state.items.length || to < 0 || to >= state.items.length || from === to) return state;
+          const movable = (status: UploadStatus) => status === "queued" || status === "paused";
+          if (!movable(state.items[from].status) || !movable(state.items[to].status)) return state;
+          const items = [...state.items];
+          const [item] = items.splice(from, 1);
+          items.splice(to, 0, item);
+          return { items };
+        }),
       recoverInterrupted: () =>
         set((state) => ({
           items: state.items.map((item) =>

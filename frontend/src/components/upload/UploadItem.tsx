@@ -23,9 +23,13 @@ interface Props {
   onResume: (id: string) => void;
   onChooseFile: (id: string) => void;
   onCancel: (id: string) => void;
+  onMoveUp: () => void;
+  onMoveDown: () => void;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
 }
 
-export function UploadItem({ item, onPause, onResume, onChooseFile, onCancel }: Props) {
+export function UploadItem({ item, onPause, onResume, onChooseFile, onCancel, onMoveUp, onMoveDown, canMoveUp, canMoveDown }: Props) {
   const update = useUploadStore((state) => state.update);
   const percent = Math.round(item.progress * 100);
 
@@ -73,6 +77,10 @@ export function UploadItem({ item, onPause, onResume, onChooseFile, onCancel }: 
           )}
         </span>
         <div className="row">
+          {(item.status === "queued" || item.status === "paused") && <>
+            <Button variant="ghost" disabled={!canMoveUp} onClick={onMoveUp} aria-label={"Move " + item.name + " earlier"}>↑</Button>
+            <Button variant="ghost" disabled={!canMoveDown} onClick={onMoveDown} aria-label={"Move " + item.name + " later"}>↓</Button>
+          </>}
           {active && <Button variant="secondary" onClick={() => onPause(item.localId)}>Pause</Button>}
           {recoverable && item.fileMissing && (
             <Button variant="secondary" onClick={() => onChooseFile(item.localId)}>Choose file</Button>

@@ -5,9 +5,13 @@ import { clearStoredUploadFiles, getUploadFile, removeUploadFile, saveUploadFile
 import { useUploadStore, type UploadItem } from "../store/uploadStore";
 
 const CONCURRENCY = 2;
+const MAX_ACTIVE_UPLOADS = 2;
 const MAX_ATTEMPTS = 4;
 const controllers = new Map<string, AbortController>();
 const files = new Map<string, File>();
+const pendingUploads: string[] = [];
+const scheduledUploads = new Set<string>();
+let activeUploads = 0;
 let sessionGeneration = 0;
 
 function isAbort(err: unknown): boolean {
@@ -152,8 +156,42 @@ async function run(localId: string, file: File): Promise<void> {
   }
 }
 
+function scheduleUpload(localId: string): void {
+  if (scheduledUploads.has(localId) || controllers.has(localId)) return;
+  pendingUploads.push(localId);
+  scheduledUploads.add(localId);
+  pumpUploadQueue();
+}
+
+function pumpUploadQueue(): void {
+  const items = useUploadStore.getState().items;
+  pendingUploads.sort((left, right) =>
+    items.findIndex((item) => item.localId === left) - items.findIndex((item) => item.localId === right),
+  );
+  while (activeUploads < MAX_ACTIVE_UPLOADS && pendingUploads.length > 0) {
+    const localId = pendingUploads.shift()!;
+    scheduledUploads.delete(localId);
+    const item = useUploadStore.getState().items.find((candidate) => candidate.localId === localId);
+    const file = files.get(localId);
+    if (!item || item.status !== "queued" || !file) continue;
+    activeUploads += 1;
+    void run(localId, file).finally(() => {
+      activeUploads = Math.max(0, activeUploads - 1);
+      pumpUploadQueue();
+    });
+  }
+}
+
+function removeFromUploadQueue(localId: string): void {
+  scheduledUploads.delete(localId);
+  const index = pendingUploads.indexOf(localId);
+  if (index >= 0) pendingUploads.splice(index, 1);
+}
+
 export function clearUploadSession(): void {
   sessionGeneration += 1;
+  pendingUploads.splice(0, pendingUploads.length);
+  scheduledUploads.clear();
   const items = useUploadStore.getState().items;
   for (const [localId, controller] of controllers.entries()) {
     controller.abort("cancel");
@@ -196,13 +234,14 @@ export function useChunkedUpload() {
           }
           // A pause can be requested while IndexedDB is still storing a large file.
           if (stillQueued.status !== "queued") return;
-          void run(item.localId, file);
+          scheduleUpload(item.localId);
         });
       }
     }
   }, []);
 
   const pause = useCallback((localId: string) => {
+    removeFromUploadQueue(localId);
     const controller = controllers.get(localId);
     if (controller) {
       controller.abort("pause");
@@ -225,7 +264,8 @@ export function useChunkedUpload() {
       }
       return;
     }
-    void run(localId, file);
+    useUploadStore.getState().update(localId, { status: "queued", error: undefined, fileMissing: false });
+    scheduleUpload(localId);
   }, []);
 
   const reattach = useCallback(async (localId: string, file: File): Promise<boolean> => {
@@ -247,8 +287,8 @@ export function useChunkedUpload() {
       void removeUploadFile(localId);
       return false;
     }
-    useUploadStore.getState().update(localId, { fileMissing: false, error: undefined, status: "paused" });
-    void run(localId, file);
+    useUploadStore.getState().update(localId, { fileMissing: false, error: undefined, status: "queued" });
+    scheduleUpload(localId);
     return true;
   }, []);
 
@@ -268,6 +308,37 @@ export function useChunkedUpload() {
     }));
   }, []);
 
+  const pauseAll = useCallback(() => {
+    const pending = useUploadStore.getState().items.filter((item) => item.status === "uploading" || item.status === "queued");
+    for (const item of pending) {
+      removeFromUploadQueue(item.localId);
+      const controller = controllers.get(item.localId);
+      if (controller) controller.abort("pause");
+      else useUploadStore.getState().update(item.localId, { status: "paused" });
+    }
+  }, []);
+
+  const resumeAll = useCallback(() => {
+    const pending = useUploadStore.getState().items.filter((item) => item.status === "paused");
+    for (const item of pending) {
+      const file = files.get(item.localId);
+      if (!file) {
+        useUploadStore.getState().update(item.localId, {
+          fileMissing: true,
+          error: "Choose the original file to resume this upload.",
+        });
+        continue;
+      }
+      useUploadStore.getState().update(item.localId, { status: "queued", error: undefined, fileMissing: false });
+      scheduleUpload(item.localId);
+    }
+  }, []);
+
+  const move = useCallback((from: number, to: number) => {
+    useUploadStore.getState().move(from, to);
+    pumpUploadQueue();
+  }, []);
+
   const clearFinished = useCallback(() => {
     const finished = useUploadStore.getState().items.filter((item) =>
       ["ready", "duplicate", "failed", "cancelled"].includes(item.status),
@@ -280,6 +351,7 @@ export function useChunkedUpload() {
   }, []);
 
   const cancel = useCallback((localId: string) => {
+    removeFromUploadQueue(localId);
     const item = useUploadStore.getState().items.find((candidate) => candidate.localId === localId);
     controllers.get(localId)?.abort("cancel");
     if (item && item.uploadId && item.status !== "processing" && item.status !== "ready") {
@@ -290,5 +362,5 @@ export function useChunkedUpload() {
     useUploadStore.getState().update(localId, { status: "cancelled", fileMissing: false });
   }, []);
 
-  return { start, pause, resume, reattach, restore, clearFinished, cancel };
+  return { start, pause, resume, reattach, restore, clearFinished, cancel, pauseAll, resumeAll, move };
 }

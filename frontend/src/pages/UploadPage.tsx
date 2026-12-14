@@ -12,7 +12,7 @@ export default function UploadPage() {
   const [dragging, setDragging] = useState(false);
   const [reattachTarget, setReattachTarget] = useState<string | null>(null);
   const [reattachError, setReattachError] = useState<string | null>(null);
-  const { start, pause, resume, reattach, restore, clearFinished, cancel } = useChunkedUpload();
+  const { start, pause, resume, reattach, restore, clearFinished, cancel, pauseAll, resumeAll, move } = useChunkedUpload();
   const items = useUploadStore((state) => state.items);
 
   useEffect(() => { void restore(); }, [restore]);
@@ -91,6 +91,9 @@ export default function UploadPage() {
         onChooseFile={chooseOriginalFile}
         onCancel={cancel}
         onClearFinished={clearFinished}
+        onPauseAll={pauseAll}
+        onResumeAll={resumeAll}
+        onMove={move}
       />
     </main>
   );
