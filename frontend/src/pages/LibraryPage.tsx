@@ -44,6 +44,7 @@ export default function LibraryPage() {
 
   useEffect(() => {
     setItems([]);
+    setSelectedIds(new Set());
     void load(null);
   }, [load]);
 
@@ -66,11 +67,17 @@ export default function LibraryPage() {
     setBulkBusy(true);
     try {
       await videosApi.bulkUpdate([...selectedIds], patch);
-      const refreshed = await videosApi.list({ mode: folder ? "folders" : "all", folder: folder || undefined });
-      setItems(refreshed.items);
       leaveSelection();
+      try {
+        const refreshed = await videosApi.list({ mode: folder ? "folders" : "all", folder: folder || undefined });
+        setItems(refreshed.items);
+        setCursor(refreshed.next_cursor);
+        setError(null);
+      } catch {
+        setError("Your changes were saved, but the library could not refresh.");
+      }
     } catch {
-      setError("Could not apply the bulk action. Check the selected videos and try again.");
+      setError("Could not save the bulk action. Check the selected videos and try again.");
     } finally {
       setBulkBusy(false);
     }

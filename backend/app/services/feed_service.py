@@ -5,6 +5,7 @@ from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
+from app.models.tag import Tag, video_tags
 from app.models.user import User
 from app.models.video import Video, VideoStatus
 from app.models.watch_state import WatchState

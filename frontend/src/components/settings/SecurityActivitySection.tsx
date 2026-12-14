@@ -54,7 +54,7 @@ export function SecurityActivitySection() {
             <li key={item.id}>
               <span className="security-activity-mark" aria-hidden="true">•</span>
               <span className="security-activity-copy">
-                <strong>{LABELS[item.action] ?? item.action.replaceAll("_", " ")}</strong>
+                <strong>{LABELS[item.action] ?? item.action.replace(/_/g, " ")}</strong>
                 <time dateTime={item.created_at}>{formatDateTime(item.created_at)}</time>
               </span>
             </li>
