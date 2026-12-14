@@ -13,3 +13,16 @@ export function qualityLevelIndex(
   if (!Number.isFinite(height)) return -1;
   return levels.findIndex((level) => level.height === height);
 }
+
+export type PlaybackRecoveryAction = "retry-network" | "recover-media" | "fatal";
+
+/** Keeps stream recovery bounded so a broken source cannot retry forever. */
+export function playbackRecoveryAction(
+  errorType: string,
+  networkRecoveries: number,
+  mediaRecoveries: number,
+): PlaybackRecoveryAction {
+  if (errorType === "networkError" && networkRecoveries < 2) return "retry-network";
+  if (errorType === "mediaError" && mediaRecoveries < 2) return "recover-media";
+  return "fatal";
+}
