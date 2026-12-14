@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
+import { Link } from "react-router-dom";
 import { useChunkedUpload } from "../hooks/useChunkedUpload";
 import { useUploadStore } from "../store/uploadStore";
 import { UploadList } from "../components/upload/UploadList";
+import { Icon } from "../components/layout/icons";
 
 const ACCEPT = ".mp4,.mov,.mkv,.webm,.m4v";
 
@@ -13,9 +15,7 @@ export default function UploadPage() {
   const { start, pause, resume, reattach, restore, clearFinished, cancel } = useChunkedUpload();
   const items = useUploadStore((state) => state.items);
 
-  useEffect(() => {
-    void restore();
-  }, [restore]);
+  useEffect(() => { void restore(); }, [restore]);
 
   function onPick(event: ChangeEvent<HTMLInputElement>) {
     const selected = Array.from(event.target.files ?? []);
@@ -49,27 +49,41 @@ export default function UploadPage() {
   }
 
   return (
-    <main className="page">
-      <h1>Upload</h1>
+    <main className="page upload-page">
+      <header className="upload-header">
+        <div>
+          <span className="eyebrow">ADD TO YOUR COLLECTION</span>
+          <h1>Bring your moments in.</h1>
+          <p>Drop in a video. RamaMeTube will take care of the rest.</p>
+        </div>
+        <Link to="/library" className="upload-library-link">Back to library <span aria-hidden="true">↗</span></Link>
+      </header>
+
       <div
-        className={"dropzone" + (dragging ? " dragging" : "")}
-        onDragOver={(event) => {
-          event.preventDefault();
-          setDragging(true);
-        }}
+        className={"dropzone upload-dropzone" + (dragging ? " dragging" : "")}
+        onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
         onDragLeave={() => setDragging(false)}
         onDrop={onDrop}
       >
-        <p>Drop videos here, or</p>
-        <button type="button" onClick={() => { setReattachTarget(null); inputRef.current?.click(); }}>
-          Choose files
+        <div className="upload-drop-icon"><Icon name="upload" /></div>
+        <div className="upload-drop-copy">
+          <h2>Drop your videos here</h2>
+          <p>or choose a file from your device</p>
+        </div>
+        <button type="button" className="home-primary-action" onClick={() => { setReattachTarget(null); inputRef.current?.click(); }}>
+          <Icon name="folder" /> Choose videos
         </button>
         <input ref={inputRef} type="file" accept={ACCEPT} multiple hidden onChange={onPick} />
-        <p className="muted">
-          Uploads are saved on this device so you can resume after a reload. Keep this tab open while an upload is active.
-        </p>
+        <p className="upload-format-note">MP4, MOV, MKV, WebM and M4V · Your files stay private</p>
         {reattachError && <p className="error" role="alert">{reattachError}</p>}
       </div>
+
+      <div className="upload-assurances">
+        <div><span className="assurance-icon">↻</span><span><strong>Resumable by design</strong><small>Pick up interrupted uploads from this device.</small></span></div>
+        <div><span className="assurance-icon">◈</span><span><strong>Private by default</strong><small>Your videos belong to your account.</small></span></div>
+        <div><span className="assurance-icon">✦</span><span><strong>Ready for playback</strong><small>Videos are prepared for smooth streaming.</small></span></div>
+      </div>
+
       <UploadList
         items={items}
         onPause={pause}

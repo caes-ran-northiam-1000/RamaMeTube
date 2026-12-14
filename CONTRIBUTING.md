@@ -68,6 +68,11 @@ alembic check
 
 The GitHub Actions workflow runs backend lint, typing, tests, migration checks, frontend typechecking/tests/build, desktop packaging, and container image builds. It runs for pushes and pull requests to the configured branches and can also be started manually from the Actions tab.
 
+
+## Frontend design and experience
+
+Read [`docs/frontend-experience.md`](docs/frontend-experience.md) before making broad visual changes. Keep design tokens centralised, preserve keyboard and screen-reader support, and check both mobile and desktop layouts in Light, Dark and System appearance modes.
+
 ## Engineering guidelines
 
 - Keep existing user media and database volumes intact. Schema changes must use reviewed Alembic migrations.

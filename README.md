@@ -14,10 +14,21 @@ The full product and system design lives in [`docs/RamaMeTubeDesign.md`](docs/Ra
 - **Adaptive video playback** through FFmpeg-generated HLS renditions, thumbnails, and previews.
 - **Transcript browsing** with searchable, timestamped lines that jump directly to the matching moment. Automatic speech transcription is optional and disabled by default; generated transcripts are shown when available.
 - **Library and discovery** with grid/list views, seeded shuffle feed, favorites, collections, and search.
+- **Keyboard-first workspace** with a global quick-action palette, reusable recent searches, appearance controls, and responsive desktop/mobile navigation.
 - **Canvas** notes, memos, journal entries, checklists, and photo cards linked to videos and timestamps.
 - **Privacy controls** including share links, trash recovery, device management, and data export.
 - **Installable frontend PWA** with a basic offline app shell.
 - **Background processing** using Celery and Redis; PostgreSQL stores user and library metadata; MinIO provides private object storage.
+
+
+### Frontend shortcuts
+
+- **Command or Control + K** opens Quick Actions from anywhere in the signed-in workspace.
+- **/** opens the same palette when focus is not inside a text field.
+- **Arrow keys** move through palette actions, **Enter** selects, and **Escape** closes it.
+- **R** reshuffles the home feed while the Shuffle/For you feed is active.
+
+The library also offers grid and compact list views. Search includes reusable recent queries, while the appearance control cycles between System, Light and Dark.
 
 ## Docker development requirements
 

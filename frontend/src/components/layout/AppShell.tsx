@@ -11,6 +11,7 @@ import { TopBar } from "./TopBar";
 import { Sidebar } from "./Sidebar";
 import { BottomNav } from "./BottomNav";
 import { Toaster } from "../common/Toast";
+import { CommandPalette } from "./CommandPalette";
 
 const SIDEBAR_KEY = "rmt-sidebar";
 
@@ -22,6 +23,7 @@ export function AppShell() {
   const flush = useOfflineStore((state) => state.flush);
   const pending = useOfflineStore((state) => Object.keys(state.queue).length);
   const [collapsed, setCollapsed] = useState(() => safeStorage.getItem(SIDEBAR_KEY) === "collapsed");
+  const [commandOpen, setCommandOpen] = useState(false);
 
   useEffect(() => {
     safeStorage.setItem(SIDEBAR_KEY, collapsed ? "collapsed" : "open");
@@ -34,6 +36,23 @@ export function AppShell() {
     window.addEventListener("online", onOnline);
     return () => window.removeEventListener("online", onOnline);
   }, [offline, pending, flush]);
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      const target = event.target;
+      const isTyping = target instanceof HTMLElement &&
+        (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setCommandOpen(true);
+      } else if (event.key === "/" && !isTyping && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        event.preventDefault();
+        setCommandOpen(true);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   function signOut() {
     void authApi.logout().catch(() => {});
@@ -48,6 +67,7 @@ export function AppShell() {
       <a href="#main" className="skip-link">Skip to content</a>
       <TopBar
         onToggleSidebar={() => setCollapsed((value) => !value)}
+        onOpenCommand={() => setCommandOpen(true)}
         userLabel={user?.display_name || user?.email || ""}
         onSignOut={signOut}
       />
@@ -60,6 +80,7 @@ export function AppShell() {
       </div>
       <BottomNav />
       <Toaster />
+      <CommandPalette open={commandOpen} onClose={() => setCommandOpen(false)} />
     </div>
   );
 }

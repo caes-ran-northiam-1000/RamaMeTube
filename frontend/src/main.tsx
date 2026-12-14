@@ -5,6 +5,7 @@ import { initTheme } from "./store/themeStore";
 import "./styles/themes.css";
 import "./styles/globals.css";
 import "./styles/desktop.css";
+import "./styles/polish.css";
 
 initTheme();
 

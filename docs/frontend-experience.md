@@ -1,0 +1,67 @@
+# Frontend experience and design system
+
+RamaMeTube's frontend is designed as a calm, personal video workspace rather than a generic admin console. The visual system should feel warm, focused and responsive while keeping media controls and navigation predictable.
+
+## Visual foundations
+
+The source tokens live in `src/styles/themes.css`:
+
+- `--bg`: application canvas.
+- `--surface` and `--surface-raised`: cards, menus and dialogs.
+- `--surface-soft`: selected and low-emphasis surfaces.
+- `--text` and `--muted`: primary and secondary text.
+- `--accent`, `--accent-strong`, and `--accent-soft`: brand actions, focus states and selected navigation.
+- `--border`, `--focus`, `--success`, `--warning`, and `--danger`: state and accessibility tokens.
+- `--shadow-soft`, `--shadow-card`, and the radius variables: depth and shape.
+
+Add or adjust tokens before introducing one-off colours. Both explicit Light/Dark preferences and the System preference must continue to work. Avoid using accent colour for long body copy or large areas of text.
+
+The stylesheet order in `src/main.tsx` is intentional: theme tokens first, reusable base and desktop layout next, and `styles/polish.css` last for the visual layer. When changing layout primitives, check the desktop, tablet and mobile breakpoints.
+
+## Experience patterns
+
+### Navigation and quick actions
+
+The desktop sidebar groups Workspace, Manage and Personalise destinations. On narrow screens, the bottom navigation takes over. Keep both routes in sync when adding a primary destination.
+
+Quick Actions is opened with **Command/Control + K** or **/** outside a text field. It supports text filtering, arrow-key navigation, Enter to select and Escape to close. Add new global actions to `components/layout/CommandPalette.tsx` rather than adding unrelated global key handlers.
+
+### Home
+
+Home prioritises the personal library, Continue Watching, and a clear discovery mode. Keep empty, offline, loading and failure states useful. Do not make the decorative hero art a dependency for navigation or core actions.
+
+### Search
+
+Search spans titles, tags, notes, journal entries and transcripts. Search scopes must remain addressable in the URL. Recent searches are optional conveniences: the page should remain usable when history is disabled or unavailable.
+
+### Library
+
+The library has both grid and compact list views. Both views should preserve the same folder selection, loading, error, empty and pagination behavior. Do not add a client-only sort or filter that appears authoritative if the API does not support it.
+
+### Upload
+
+The upload queue must retain its recovery semantics. Browser-local IndexedDB is best-effort storage and not a cloud backup. Keep the reselect-original-file path visible when the browser cannot restore a stored file. Do not imply that the browser will keep a background upload running after a tab is closed.
+
+## Interaction and accessibility
+
+- Use semantic buttons for actions and links for navigation.
+- Every icon-only control needs an accessible name; decorative icons should be hidden from assistive technology.
+- Keep visible keyboard focus. Do not remove outlines without providing an equivalent.
+- Respect `prefers-reduced-motion`; animation must never convey essential state by itself.
+- Keep keyboard shortcuts away from text inputs, textareas, selects and contenteditable regions.
+- Ensure dialogs have a name, use `aria-modal`, close on Escape and do not close when the user interacts inside the dialog.
+- Use `role="status"` for non-urgent progress and `role="alert"` for actionable failures.
+- On narrow screens, avoid horizontal scrolling, preserve touch-sized targets and keep the main action visible.
+
+## Frontend validation
+
+From `frontend/`:
+
+```bash
+npm ci
+npm run typecheck
+npm test
+npm run build
+```
+
+Add regression tests for new navigation behavior, URL state, keyboard interactions, and any change to uploads or playback. For substantial layout changes, review at 1440px, 1024px, 768px and 390px widths in both Light and Dark modes.

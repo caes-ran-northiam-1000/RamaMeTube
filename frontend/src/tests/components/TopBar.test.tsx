@@ -9,18 +9,26 @@ function CurrentPath() {
 }
 
 function renderBar(onSignOut = vi.fn()) {
+  const onOpenCommand = vi.fn();
   render(
     <MemoryRouter initialEntries={["/"]}>
-      <TopBar onToggleSidebar={() => {}} userLabel="Demo" onSignOut={onSignOut} />
+      <TopBar onToggleSidebar={() => {}} onOpenCommand={onOpenCommand} userLabel="Demo" onSignOut={onSignOut} />
       <Routes>
         <Route path="*" element={<CurrentPath />} />
       </Routes>
     </MemoryRouter>,
   );
-  return { onSignOut };
+  return { onSignOut, onOpenCommand };
 }
 
 describe("TopBar", () => {
+
+  it("opens quick actions from the top bar", () => {
+    const { onOpenCommand } = renderBar();
+    fireEvent.click(screen.getByRole("button", { name: /quick actions/i }));
+    expect(onOpenCommand).toHaveBeenCalledOnce();
+  });
+
   it("sends the top search to the search page", () => {
     renderBar();
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "  family trip " } });
