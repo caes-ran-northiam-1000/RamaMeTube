@@ -1,6 +1,6 @@
+import os
 from datetime import UTC, datetime
 from pathlib import Path
-import os
 
 from redis import Redis
 from sqlalchemy import text
@@ -32,7 +32,7 @@ def snapshot() -> dict:
             connection.execute(text("SELECT 1"))
         checks["database"] = _check("ok", "Database connection is responding.")
     except Exception:  # noqa: BLE001 - status only; never expose infrastructure errors
-        pass
+        checks["database"] = _check("unavailable", "Database connectivity could not be verified.")
 
     broker_ready = False
     try:
@@ -47,7 +47,7 @@ def snapshot() -> dict:
             client.close()
         checks["broker"] = _check("ok", "Task broker connection is responding.")
     except Exception:  # noqa: BLE001
-        pass
+        checks["broker"] = _check("unavailable", "Task broker connectivity could not be verified.")
 
     if broker_ready:
         try:
@@ -56,7 +56,7 @@ def snapshot() -> dict:
             if replies:
                 checks["worker"] = _check("ok", "At least one background worker responded.")
         except Exception:  # noqa: BLE001
-            pass
+            checks["worker"] = _check("unavailable", "No background worker response was received.")
 
     try:
         storage = get_storage()
@@ -88,7 +88,7 @@ def snapshot() -> dict:
                 client.close()
             checks["storage"] = _check("ok", "Object storage bucket is reachable.")
     except Exception:  # noqa: BLE001
-        pass
+        checks["storage"] = _check("unavailable", "Media storage could not be verified.")
 
     healthy = all(value["status"] == "ok" for value in checks.values())
     return {

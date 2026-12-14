@@ -42,7 +42,7 @@ def suggest_chapters(db: Session, user: User, video_id: str) -> dict:
         start = float(current.start_seconds)
         gap = start - float(previous.end_seconds)
         elapsed = start - chapter_start
-        reason = None
+        reason: str | None = None
         if elapsed >= MIN_CHAPTER_SECONDS and gap >= PAUSE_SECONDS:
             reason = "pause"
         elif elapsed >= MAX_SECTION_SECONDS:

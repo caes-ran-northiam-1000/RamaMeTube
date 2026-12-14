@@ -2,9 +2,9 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
+from app.core.metrics import USER_QUOTA_USAGE
 from app.models.user import User
 from app.models.video import Video, VideoRendition
-from app.core.metrics import USER_QUOTA_USAGE
 
 
 def usage(db: Session, user: User) -> dict:

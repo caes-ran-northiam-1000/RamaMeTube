@@ -1,10 +1,4 @@
 def test_recommendations_use_the_callers_watch_and_tag_signals(client, make_user, make_video):
-    from sqlalchemy import select
-    from app.db.session import SessionLocal
-    from app.models.tag import Tag, video_tags
-    from app.models.user import User as UserModel
-    from app.models.video import Video
-
     user = make_user("recommendations@example.com")
     watched = make_video("recommendations@example.com", title="Mountain walk")
     related = make_video("recommendations@example.com", title="Alpine trails")
