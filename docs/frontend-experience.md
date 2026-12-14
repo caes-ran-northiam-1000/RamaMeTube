@@ -16,7 +16,7 @@ The source tokens live in `src/styles/themes.css`:
 
 Add or adjust tokens before introducing one-off colours. Both explicit Light/Dark preferences and the System preference must continue to work. Avoid using accent colour for long body copy or large areas of text.
 
-The stylesheet order in `src/main.tsx` is intentional: theme tokens first, reusable base and desktop layout next, and `styles/polish.css` last for the visual layer. When changing layout primitives, check the desktop, tablet and mobile breakpoints.
+The stylesheet order in `src/main.tsx` is intentional: theme tokens first, reusable base and desktop layout next, then `styles/polish.css` and `styles/player-polish.css` as the final visual layers. When changing layout primitives, check the desktop, tablet and mobile breakpoints.
 
 ## Experience patterns
 
@@ -37,6 +37,12 @@ Search spans titles, tags, notes, journal entries and transcripts. Search scopes
 ### Library
 
 The library has both grid and compact list views. Both views should preserve the same folder selection, loading, error, empty and pagination behavior. Do not add a client-only sort or filter that appears authoritative if the API does not support it.
+
+### Playback
+
+The player prefers HLS.js where supported and falls back to native HLS playback where available. Fatal network and decoder faults have a bounded recovery budget; a restored network connection triggers a reconnect attempt. Autoplay denial is a recoverable notice, not a stream failure. The player also publishes track metadata, play/pause, seeking and position to the operating-system Media Session API when the browser supports it. Media-session handlers must remain stable during ordinary playback-time updates and be cleared when the active video changes or the player unmounts.
+
+Keep the player keyboard shortcuts discoverable and consistent: **Space/K** toggles playback, **Left/Right** seeks five seconds, **J/L** seeks ten seconds, **M** toggles mute and **F** requests fullscreen. Keep focusable controls available even when system media controls are supported.
 
 ### Upload
 
