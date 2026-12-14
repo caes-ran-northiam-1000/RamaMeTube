@@ -7,8 +7,8 @@ COPY . .
 
 FROM base AS dev
 ENV NODE_ENV=development
-EXPOSE 5173
-CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0", "--port", "5173"]
+EXPOSE 7000
+CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0", "--port", "7000"]
 
 FROM base AS builder
 ARG VITE_API_BASE_URL=/api

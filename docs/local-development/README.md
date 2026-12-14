@@ -11,6 +11,8 @@ Documentation for building and testing RamaMETube on a single machine.
 
 ## Development Setup
 
+For hybrid macOS development (native API/worker/frontend with Docker-backed persistence), see [Native and Hybrid Development](../native-development/README.md). The standalone macOS desktop dashboard is documented in [Control Center](../../control-center/README.md).
+
 See the main [README.md](../../README.md) for quick start:
 
 ```bash
@@ -19,7 +21,7 @@ make dev      # Start all services with live reload
 ```
 
 Then open:
-- App: http://localhost:7040
+- App: http://localhost:7000
 - API docs: http://localhost:8000/docs
 - MinIO console: http://localhost:9001
 

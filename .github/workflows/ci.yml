@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main, develop, caes]
   pull_request:
-    branches: [main, develop]
+    branches: [main, develop, caes]
 
 permissions:
   contents: read
@@ -94,6 +94,25 @@ jobs:
       - name: Build
         working-directory: frontend
         run: npm run build
+
+
+  control-center:
+    name: Desktop Control Center packaging
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Control Center
+        working-directory: control-center
+        run: npm install --no-audit --no-fund
+      - name: Check desktop application sources
+        working-directory: control-center
+        run: node --check main.cjs && node --check preload.cjs && node --check renderer/renderer.js
+      - name: Package desktop application
+        working-directory: control-center
+        run: npm run package:dir
 
   build-images:
     name: Build container images

@@ -18,7 +18,7 @@ The full product and system design lives in [`docs/RamaMeTubeDesign.md`](docs/Ra
 - **Installable frontend PWA** with a basic offline app shell.
 - **Background processing** using Celery and Redis; PostgreSQL stores user and library metadata; MinIO provides private object storage.
 
-## macOS requirements
+## Docker development requirements
 
 1. Install **Docker Desktop for Mac** and launch it. Wait until Docker Desktop reports that its engine is running.
 2. Make sure the `docker compose` command works in Terminal. Docker Desktop includes Compose v2.
@@ -30,7 +30,37 @@ The full product and system design lives in [`docs/RamaMeTubeDesign.md`](docs/Ra
 
 No local Python or Node installation is required for the Docker-based development workflow. The containers provide Python, Node, PostgreSQL, Redis, MinIO, and FFmpeg.
 
-## First run on a Mac
+## Hybrid and native macOS development
+
+For a hybrid setup, run the application processes directly on macOS while reusing the existing Docker Compose database, cache and media volumes. This keeps the current Docker-backed PostgreSQL and MinIO data in place.
+
+Install the native toolchain and configure hybrid mode:
+
+~~~bash
+./scripts/native-install.sh hybrid
+~~~
+
+Start, check and stop the hybrid stack:
+
+~~~bash
+./scripts/native-start.sh hybrid
+./scripts/native-health.sh hybrid
+./scripts/native-stop.sh hybrid
+~~~
+
+Open the app at http://localhost:7000, API docs at http://localhost:8000/docs, and MinIO console at http://localhost:9001. Hybrid mode reuses this checkout's existing Compose named volumes; its stop command never deletes them.
+
+The standalone macOS desktop dashboard is documented in [control-center/](control-center/README.md). Build its DMG/ZIP with:
+
+~~~bash
+cd control-center
+npm install
+npm run package:mac
+~~~
+
+The dashboard offers Hybrid, Native-only, and Docker modes, service lifecycle controls, health status, local service links and logs. Native-only mode uses Homebrew PostgreSQL/Redis and local media storage; it is a separate data store and does not automatically import Docker volume data. Select Docker mode to run the existing complete container stack. Never use docker compose down -v unless you explicitly intend to delete persistent volumes.
+
+## Docker first run on a Mac
 
 Open Terminal and move into the extracted project directory:
 
@@ -50,7 +80,7 @@ Open the app:
 
 | Service | URL |
 |---|---|
-| RamaMeTube app | http://localhost:7040 |
+| RamaMeTube app | http://localhost:7000 |
 | API docs (development only) | http://localhost:8000/docs |
 | MinIO console | http://localhost:9001 |
 

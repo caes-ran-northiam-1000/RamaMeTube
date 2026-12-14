@@ -11,27 +11,27 @@
 #   - the nginx edge container is not started (make dev lists services explicitly)
 #
 # Dev URLs
-#   App           http://localhost:7040
+#   App           http://localhost:7000
 #   API + docs    http://localhost:8000/docs
 #   MinIO console http://localhost:9001
 
 services:
   postgres:
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
 
   redis:
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
 
   minio:
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     environment:
       # The browser fetches HLS segments straight from MinIO in dev,
       # so MinIO must allow the Vite origin.
-      MINIO_API_CORS_ALLOW_ORIGIN: http://localhost:7040
+      MINIO_API_CORS_ALLOW_ORIGIN: http://localhost:7000
 
   migrate:
     build:
@@ -49,8 +49,8 @@ services:
       ENVIRONMENT: development
       LOG_LEVEL: debug
       API_ROOT_PATH: ""
-      CORS_ORIGINS: http://localhost:7040
-      PUBLIC_BASE_URL: http://localhost:7040
+      CORS_ORIGINS: http://localhost:7000
+      PUBLIC_BASE_URL: http://localhost:7000
       ENABLE_DEV_LOGIN: "true"
       DEV_LOGIN_EMAIL: ${DEV_LOGIN_EMAIL:-}
       # No nginx in dev: presigned URLs point directly at MinIO.
@@ -100,7 +100,7 @@ services:
     build:
       context: ./frontend
       target: dev
-    command: ["npm", "run", "dev", "--", "--host", "0.0.0.0", "--port", "5173"]
+    command: ["npm", "run", "dev", "--", "--host", "0.0.0.0", "--port", "7000"]
     environment:
       VITE_API_BASE_URL: http://localhost:8000
       # Helps file watching on Docker Desktop (macOS/Windows).
@@ -109,4 +109,4 @@ services:
       - ./frontend:/app
       - /app/node_modules
     ports:
-      - "7040:5173"
+      - "127.0.0.1:7000:7000"

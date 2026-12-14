@@ -73,6 +73,25 @@ logs: ## Follow logs: make logs  or  make logs s=worker
 ps: ## Show running containers
 	$(COMPOSE) ps
 
+
+native-install: ## Install native macOS dependencies and configure hybrid mode
+	./scripts/native-install.sh hybrid
+
+native-start: ## Start native app processes with Docker-backed data services
+	./scripts/native-start.sh hybrid
+
+native-stop: ## Stop hybrid services without deleting Docker volumes
+	./scripts/native-stop.sh hybrid
+
+native-health: ## Check the hybrid development services
+	./scripts/native-health.sh hybrid
+
+control-center: ## Launch the desktop Control Center in development
+	cd control-center && npm install && npm start
+
+control-center-mac: ## Package the macOS Control Center as DMG and ZIP
+	cd control-center && npm install && npm run package:mac
+
 # ---------------------------------------------------------------------------
 # Database
 # ---------------------------------------------------------------------------
@@ -131,3 +150,5 @@ clean: ## DELETE all containers AND data volumes (asks first)
 	else \
 	    echo "Aborted."; \
 	fi
+
+.PHONY: native-install native-start native-stop native-health control-center control-center-mac

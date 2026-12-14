@@ -34,7 +34,7 @@ check_port() {
     fi
 }
 
-for required_port in 7040 8000 5432 6379 9000 9001; do
+for required_port in 7000 8000 5432 6379 9000 9001; do
     check_port "$required_port"
 done
 
@@ -67,7 +67,7 @@ cat <<'EOF'
 
 RamaMETube dev stack is running.
 
-  App            http://localhost:7040
+  App            http://localhost:7000
   API + docs     http://localhost:8000/docs
   MinIO console  http://localhost:9001
 

@@ -65,3 +65,9 @@ docker-compose.override.yml
 *.swp
 .DS_Store
 Thumbs.db
+
+# Native development runtime and standalone desktop app
+.ramametube-dev/
+control-center/node_modules/
+control-center/release/
+control-center/dist/

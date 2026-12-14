@@ -12,8 +12,8 @@ class Settings(BaseSettings):
     environment: Literal["development", "production"] = "production"
     log_level: Literal["debug", "info", "warning", "error"] = "info"
     api_root_path: str = "/api"
-    public_base_url: str = "http://localhost:7040"
-    cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=lambda: ["http://localhost:7040"])
+    public_base_url: str = "http://localhost:7000"
+    cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=lambda: ["http://localhost:7000"])
 
     # --- Data stores ---------------------------------------------------------
     database_url: str
