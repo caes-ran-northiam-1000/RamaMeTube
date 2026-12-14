@@ -4,14 +4,17 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -31,7 +34,8 @@ COMMANDS = {
     "beat": ["celery", "-A", "workers.celery_app", "beat", "-l", "info"],
     "web": ["npm", "run", "dev", "--", "--host", "127.0.0.1", "--port", "7000", "--strictPort"],
 }
-ALLOWED_LOG_SERVICES = set(APP_SERVICES) | {"controller"}
+INFRA_SERVICES = ("postgres", "redis", "minio")
+ALLOWED_LOG_SERVICES = set(APP_SERVICES) | set(INFRA_SERVICES) | {"controller"}
 BREW_PACKAGES = ["python@3.12", "node@22", "postgresql@16", "redis", "ffmpeg"]
 
 def emit(value: Any) -> None:
@@ -202,6 +206,394 @@ def tcp_check(port: int) -> bool:
     except OSError:
         return False
 
+def docker_containers() -> tuple[list[dict[str, Any]], str | None]:
+    try:
+        result = docker_compose("ps", "--format", "json", check=False, capture=True)
+    except RuntimeError as exc:
+        return [], str(exc)
+    if result.returncode:
+        return [], (result.stderr or result.stdout or "Could not read Compose status.").strip()
+    containers = []
+    for line in (result.stdout or "").splitlines():
+        try:
+            item = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        service = item.get("Service") or item.get("Name")
+        if service:
+            containers.append({
+                "id": item.get("ID"),
+                "name": item.get("Name") or item.get("Names"),
+                "service": service,
+                "state": str(item.get("State") or "").lower(),
+                "status": item.get("Status") or item.get("State") or "unknown",
+                "health": item.get("Health") or "",
+            })
+    return containers, None
+
+def parse_memory_bytes(value: str) -> int:
+    match = re.fullmatch(r"\s*([\d.]+)\s*([KMGT]?i?B)\s*", value, re.IGNORECASE)
+    if not match:
+        return 0
+    amount = float(match.group(1))
+    unit = match.group(2).upper()
+    powers = {"B": 0, "KB": 1, "KIB": 1, "MB": 2, "MIB": 2,
+              "GB": 3, "GIB": 3, "TB": 4, "TIB": 4}
+    base = 1024 if unit.endswith("IB") else 1000
+    return int(amount * base ** powers.get(unit, 0))
+
+def parse_docker_stats(output: str, containers: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    services_by_name = {
+        str(container["name"]): str(container["service"])
+        for container in containers if container.get("name")
+    }
+    results = []
+    for line in output.splitlines():
+        try:
+            item = json.loads(line)
+            memory_used, _, memory_limit = str(item.get("MemUsage", "")).partition("/")
+            results.append({
+                "service": services_by_name.get(str(item.get("Name")), str(item.get("Name", "container"))),
+                "name": str(item.get("Name", "container")),
+                "cpu_percent": float(str(item.get("CPUPerc", "0")).rstrip("%") or 0),
+                "memory_used_bytes": parse_memory_bytes(memory_used),
+                "memory_limit_bytes": parse_memory_bytes(memory_limit),
+                "memory_percent": float(str(item.get("MemPerc", "0")).rstrip("%") or 0),
+                "pids": int(item.get("PIDs", 0) or 0),
+            })
+        except (json.JSONDecodeError, TypeError, ValueError):
+            continue
+    return results
+
+def process_stats() -> list[dict[str, Any]]:
+    results = []
+    for service in APP_SERVICES:
+        info = read_pid(service)
+        if not info or not process_alive(
+            int(info.get("pid", -1)),
+            str(info.get("command", "")),
+            int(info["pgid"]) if info.get("pgid") is not None else None,
+        ):
+            continue
+        result = run(
+            ["ps", "-p", str(info["pid"]), "-o", "%cpu=,%mem=,rss="],
+            check=False,
+            capture=True,
+        )
+        try:
+            cpu, memory, rss_kb = (float(part) for part in result.stdout.split())
+        except (AttributeError, ValueError):
+            continue
+        results.append({
+            "service": service,
+            "name": service,
+            "cpu_percent": cpu,
+            "memory_used_bytes": int(rss_kb * 1024),
+            "memory_limit_bytes": 0,
+            "memory_percent": memory,
+            "uptime_seconds": max(0, int(time.time()) - int(info.get("started_at", time.time()))),
+            "pids": 1,
+        })
+    return results
+
+def dashboard_stats(mode: str) -> dict[str, Any]:
+    usage = shutil.disk_usage(ROOT)
+    resources: list[dict[str, Any]]
+    unavailable = None
+    if mode == "native":
+        resources = process_stats()
+        source = "native processes"
+    else:
+        containers, error = docker_containers()
+        running = [item for item in containers if item["state"] == "running" and item.get("id")]
+        if error:
+            resources, unavailable = [], error
+        elif not running:
+            resources, unavailable = [], "No running project containers."
+        else:
+            result = run(
+                ["docker", "stats", "--no-stream", "--format", "{{json .}}",
+                 *(str(item["id"]) for item in running)],
+                env=host_env(),
+                check=False,
+                capture=True,
+                timeout=30,
+            )
+            if result.returncode:
+                resources = []
+                unavailable = (result.stderr or result.stdout or "Docker resource metrics are unavailable.").strip()
+            else:
+                resources = parse_docker_stats(result.stdout or "", running)
+                if not resources:
+                    unavailable = "Docker returned no resource samples."
+        source = "Docker containers"
+    return {
+        "updated_at": int(time.time()),
+        "source": source,
+        "unavailable_reason": unavailable,
+        "resources": resources,
+        "host_disk": {
+            "total_bytes": usage.total,
+            "used_bytes": usage.used,
+            "free_bytes": usage.free,
+            "used_percent": round(usage.used / usage.total * 100, 1) if usage.total else 0,
+        },
+    }
+
+def detect_active_mode() -> str | None:
+    containers, _ = docker_containers()
+    running_services = {item["service"] for item in containers if item["state"] == "running"}
+    if running_services.intersection(APP_SERVICES):
+        return "docker"
+    local_services = []
+    for service in APP_SERVICES:
+        info = read_pid(service)
+        if info and process_alive(
+            int(info.get("pid", -1)),
+            str(info.get("command", "")),
+            int(info["pgid"]) if info.get("pgid") is not None else None,
+        ):
+            local_services.append(service)
+    if local_services:
+        return "hybrid" if http_check("http://127.0.0.1:9000/minio/health/live") else "native"
+    return None
+
+def backup_directory() -> Path:
+    configured = Path(os.environ.get("BACKUP_DIR", str(ROOT / "backups" / "ramametube")))
+    return configured if configured.is_absolute() else ROOT / configured
+
+def list_backups() -> list[dict[str, Any]]:
+    directory = backup_directory() / "db"
+    if not directory.is_dir():
+        return []
+    backups = []
+    for path in directory.glob("db-*.sql.gz.*"):
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        if path.is_file():
+            backups.append({
+                "name": path.name,
+                "size_bytes": stat.st_size,
+                "modified_at": int(stat.st_mtime),
+                "encrypted": path.suffix in {".age", ".gpg"},
+            })
+    return sorted(backups, key=lambda item: item["modified_at"], reverse=True)[:20]
+
+def create_database_backup(mode: str) -> dict[str, Any]:
+    if mode == "native":
+        raise RuntimeError("Encrypted backup currently supports Docker-backed PostgreSQL only. Switch to Hybrid or Docker mode.")
+    env = host_env()
+    env.update(os.environ)
+    if not env.get("AGE_RECIPIENT") and not env.get("GPG_PASSPHRASE_FILE"):
+        raise RuntimeError("Encrypted backup requires AGE_RECIPIENT or GPG_PASSPHRASE_FILE. No unencrypted backup was created.")
+    env["BACKUP_DIR"] = str(backup_directory())
+    result = run(
+        ["bash", str(ROOT / "infra" / "backup" / "backup.sh")],
+        cwd=ROOT,
+        env=env,
+        capture=True,
+        timeout=1800,
+    )
+    backups = list_backups()
+    return {
+        "created": backups[0] if backups else None,
+        "directory": str(backup_directory()),
+        "message": "Encrypted database backup completed.",
+        "output": (result.stdout or "").splitlines()[-4:],
+    }
+
+def quote_database_name(value: str) -> str:
+    if not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_$]{0,62}", value):
+        raise RuntimeError("The configured PostgreSQL database name is not safe to use for restore.")
+    return f'"{value}"'
+
+def run_psql(database: str, user: str, sql: str, *, check: bool = True) -> subprocess.CompletedProcess[str]:
+    return docker_compose(
+        "exec", "-T", "postgres", "psql", "-X", "-v", "ON_ERROR_STOP=1",
+        "-U", user, "-d", database, "-Atc", sql, check=check, capture=True,
+    )
+
+def restore_decrypt_command(backup: Path, env: dict[str, str]) -> list[str]:
+    if backup.suffix == ".age":
+        identity = env.get("AGE_IDENTITY_FILE")
+        if not identity or not Path(identity).is_file():
+            raise RuntimeError("Set AGE_IDENTITY_FILE to a readable age private-key file before restoring this backup.")
+        if not shutil.which("age", path=env.get("PATH")):
+            raise RuntimeError("The age command is required to decrypt this backup.")
+        return ["age", "--decrypt", "--identity", identity, str(backup)]
+    if backup.suffix == ".gpg":
+        passphrase_file = env.get("GPG_PASSPHRASE_FILE")
+        if not passphrase_file or not Path(passphrase_file).is_file():
+            raise RuntimeError("Set GPG_PASSPHRASE_FILE to a readable passphrase file before restoring this backup.")
+        if not shutil.which("gpg", path=env.get("PATH")):
+            raise RuntimeError("The gpg command is required to decrypt this backup.")
+        return [
+            "gpg", "--batch", "--pinentry-mode", "loopback",
+            "--passphrase-file", passphrase_file, "--decrypt", str(backup),
+        ]
+    raise RuntimeError("Select an encrypted .age or .gpg database backup.")
+
+def restore_archive_to_database(backup: Path, database: str, user: str, env: dict[str, str]) -> None:
+    decrypt_command = restore_decrypt_command(backup, env)
+    if not shutil.which("gzip", path=env.get("PATH")):
+        raise RuntimeError("The gzip command is required to restore database backups.")
+
+    with (
+        tempfile.TemporaryFile() as decrypt_errors,
+        tempfile.TemporaryFile() as gzip_errors,
+        tempfile.TemporaryFile() as psql_errors,
+    ):
+        decrypt = subprocess.Popen(decrypt_command, stdout=subprocess.PIPE, stderr=decrypt_errors, env=env)
+        assert decrypt.stdout is not None
+        decompress = subprocess.Popen(
+            ["gzip", "-dc"], stdin=decrypt.stdout, stdout=subprocess.PIPE, stderr=gzip_errors, env=env
+        )
+        decrypt.stdout.close()
+        assert decompress.stdout is not None
+        psql = subprocess.Popen(
+            COMPOSE + ["exec", "-T", "postgres", "psql", "-X", "-v", "ON_ERROR_STOP=1",
+                       "-U", user, "-d", database],
+            stdin=decompress.stdout, stdout=subprocess.DEVNULL, stderr=psql_errors, env=env,
+        )
+        decompress.stdout.close()
+        try:
+            psql_code = psql.wait(timeout=1800)
+            gzip_code = decompress.wait(timeout=1800)
+            decrypt_code = decrypt.wait(timeout=1800)
+        except subprocess.TimeoutExpired:
+            for process in (psql, decompress, decrypt):
+                process.kill()
+            for process in (psql, decompress, decrypt):
+                process.wait()
+            raise RuntimeError("Restore exceeded 30 minutes and was stopped; the active database was not changed.")
+        if decrypt_code or gzip_code or psql_code:
+            messages = []
+            for code, stream in ((decrypt_code, decrypt_errors), (gzip_code, gzip_errors), (psql_code, psql_errors)):
+                if code:
+                    stream.seek(0)
+                    messages.append(stream.read().decode("utf-8", "replace")[-2000:])
+            raise RuntimeError("Backup restore validation failed: " + " ".join(message.strip() for message in messages if message.strip()))
+
+def restore_database_backup(mode: str, backup_path: str) -> dict[str, Any]:
+    if mode not in {"hybrid", "docker"}:
+        raise RuntimeError("Restore is available only for Docker-backed Hybrid or Docker mode.")
+    backup = Path(backup_path).expanduser().resolve()
+    if not backup.is_file() or backup.suffix not in {".age", ".gpg"}:
+        raise RuntimeError("Select an existing encrypted .age or .gpg database backup.")
+    credentials = load_env()
+    database = quote_database_name(credentials.get("POSTGRES_DB", "ramametube"))
+    user = credentials.get("POSTGRES_USER", "ramametube")
+    quote_database_name(user)
+    if not os.environ.get("AGE_RECIPIENT") and not os.environ.get("GPG_PASSPHRASE_FILE"):
+        raise RuntimeError("Restore requires an encrypted pre-restore backup key (AGE_RECIPIENT or GPG_PASSPHRASE_FILE). The database was not changed.")
+
+    env = host_env()
+    restore_decrypt_command(backup, env)
+    safety_backup = create_database_backup(mode)
+    stage_name = f"rmt_restore_{uuid.uuid4().hex[:16]}"
+    previous_name = f"rmt_previous_{time.strftime('%Y%m%d%H%M%S')}"
+    stage_identifier = quote_database_name(stage_name)
+    previous_identifier = quote_database_name(previous_name)
+    original_name = credentials.get("POSTGRES_DB", "ramametube")
+    try:
+        run_psql("postgres", user, f"CREATE DATABASE {stage_identifier} TEMPLATE template0;")
+        restore_archive_to_database(backup, stage_name, user, env)
+        valid = run_psql(
+            stage_name,
+            user,
+            "SELECT to_regclass('public.users') IS NOT NULL AND "
+            "to_regclass('public.alembic_version') IS NOT NULL;",
+        )
+        if (valid.stdout or "").strip().lower() != "t":
+            raise RuntimeError("The decrypted archive is valid SQL but does not contain a RamaMeTube database schema.")
+    except Exception:
+        run_psql("postgres", user, f"DROP DATABASE IF EXISTS {stage_identifier};", check=False)
+        raise
+
+    def stop_services() -> None:
+        if mode == "docker":
+            docker_compose("stop", "api", "worker", "beat", "web", check=False)
+        else:
+            stop_app_services()
+
+    def start_services() -> None:
+        if mode == "docker":
+            docker_compose("up", "-d", "api", "worker", "beat", "web")
+            wait_for_docker_health()
+        else:
+            start_app_services("hybrid")
+
+    swapped = False
+    original_renamed = False
+    services_stopped = False
+    original_literal = "'" + original_name.replace("'", "''") + "'"
+    try:
+        stop_services()
+        services_stopped = True
+        run_psql("postgres", user, f"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = {original_literal} AND pid <> pg_backend_pid();")
+        run_psql("postgres", user, f"ALTER DATABASE {database} RENAME TO {previous_name};")
+        original_renamed = True
+        try:
+            run_psql("postgres", user, f"ALTER DATABASE {stage_identifier} RENAME TO {original_name};")
+        except Exception:
+            run_psql("postgres", user, f"ALTER DATABASE {previous_identifier} RENAME TO {original_name};", check=False)
+            original_renamed = False
+            raise
+        swapped = True
+        docker_compose("run", "--rm", "--no-deps", "migrate")
+        start_services()
+    except Exception as exc:
+        try:
+            if swapped:
+                stop_services()
+                failed_name = quote_database_name(f"rmt_failed_{time.strftime('%Y%m%d%H%M%S')}")
+                run_psql(
+                    "postgres",
+                    user,
+                    f"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = {original_literal} AND pid <> pg_backend_pid();"
+                )
+                run_psql(
+                    "postgres",
+                    user,
+                    f"ALTER DATABASE {database} RENAME TO {failed_name[1:-1]}; "
+                    f"ALTER DATABASE {previous_identifier} RENAME TO {original_name};",
+                )
+                original_renamed = False
+            elif original_renamed:
+                run_psql("postgres", user, f"ALTER DATABASE {previous_identifier} RENAME TO {original_name};")
+                original_renamed = False
+            if services_stopped:
+                start_services()
+        except Exception as rollback_error:
+            raise RuntimeError(
+                f"Restore failed ({exc}); automatic rollback or service restart also failed "
+                f"({rollback_error}). Preserved databases: {previous_name} and the pre-restore "
+                "encrypted backup."
+            ) from rollback_error
+        raise RuntimeError(
+            f"Restore failed and the previous database was preserved; details: {exc}"
+        ) from exc
+    return {
+        "restored_from": backup.name,
+        "safety_backup": (safety_backup.get("created") or {}).get("name"),
+        "previous_database": previous_name,
+        "mode": mode,
+        "message": "Restore completed. The previous database and encrypted safety backup were retained.",
+    }
+
+def overview(mode: str) -> dict[str, Any]:
+    active_mode = detect_active_mode()
+    observed_mode = active_mode or mode
+    health_data = health_docker() if observed_mode == "docker" else health(observed_mode)
+    return {
+        "active_mode": active_mode,
+        "health": health_data,
+        "stats": dashboard_stats(observed_mode),
+        "backups": list_backups(),
+    }
+
 def wait_for_infrastructure(mode: str) -> None:
     if mode == "native":
         brew = shutil.which("brew", path=host_env()["PATH"])
@@ -334,22 +726,13 @@ def health(mode: str) -> dict[str, Any]:
                      "minio_console": "http://127.0.0.1:9001" if mode == "hybrid" else None}}
 
 def health_docker() -> dict[str, Any]:
-    result = docker_compose("ps", "--format", "json", check=False, capture=True)
-    containers = []
+    containers, error = docker_containers()
     service_states: dict[str, Any] = {}
-    for line in (result.stdout or "").splitlines():
-        try:
-            item = json.loads(line)
-            service = item.get("Service") or item.get("Name")
-            state = str(item.get("State") or "").lower()
-            containers.append({"name": service, "state": state, "status": item.get("Status")})
-            if service:
-                service_states[service] = {
-                    "running": state == "running",
-                    "status": item.get("Status") or state or "unknown",
-                }
-        except json.JSONDecodeError:
-            continue
+    for item in containers:
+        service_states[item["service"]] = {
+            "running": item["state"] == "running",
+            "status": item["status"],
+        }
     services = {
         **service_states,
         "frontend_http": http_check("http://127.0.0.1:7000"),
@@ -367,10 +750,11 @@ def health_docker() -> dict[str, Any]:
         "ok": ok,
         "services": services,
         "containers": containers,
+        "error": error,
         "urls": {
-            "app": "http://localhost:7000",
-            "api_docs": "http://localhost:8000/docs",
-            "minio_console": "http://localhost:9001",
+            "app": "http://127.0.0.1:7000",
+            "api_docs": "http://127.0.0.1:8000/docs",
+            "minio_console": "http://127.0.0.1:9001",
         },
     }
 
@@ -389,23 +773,61 @@ def wait_for_docker_health(timeout: int = 90) -> dict[str, Any]:
     return current
 
 
-def tail_log(service: str) -> dict[str, Any]:
+def redact_log(value: str) -> str:
+    value = re.sub(r"(?i)\bBearer\s+\S+", "Bearer [REDACTED]", value)
+    value = re.sub(
+        r"(?i)\b(password|passphrase|secret|token|api[_-]?key|authorization)(\s*[:=]\s*)(\"[^\"]*\"|'[^']*'|[^\s,;]+)",
+        r"\1\2[REDACTED]",
+        value,
+    )
+    return re.sub(
+        r"(?i)\b(postgres(?:ql)?://[^:\s]+:)[^@\s]+(@)",
+        r"\1[REDACTED]\2",
+        value,
+    )
+
+def tail_log(service: str, mode: str) -> dict[str, Any]:
     if service not in ALLOWED_LOG_SERVICES:
-        raise RuntimeError("Unknown service. Select api, worker, beat, web, or controller.")
+        raise RuntimeError("Unknown service.")
+    if service in INFRA_SERVICES:
+        if mode == "native":
+            raise RuntimeError("Native database/cache logs are managed by Homebrew; use the service diagnostics instead.")
+        result = docker_compose("logs", "--no-color", "--tail=100", service, check=False, capture=True)
+        if result.returncode:
+            raise RuntimeError((result.stderr or result.stdout or f"Could not read {service} logs.").strip())
+        return {"service": service, "log": redact_log(result.stdout or "")}
+    if mode == "docker" and service != "controller":
+        result = docker_compose("logs", "--no-color", "--tail=100", service, check=False, capture=True)
+        if result.returncode:
+            raise RuntimeError((result.stderr or result.stdout or f"Could not read {service} logs.").strip())
+        return {"service": service, "log": redact_log(result.stdout or "")}
     path = LOGS / f"{service}.log"
     if not path.exists():
         return {"service": service, "log": "", "message": "No local log file yet."}
-    return {"service": service, "log": "\n".join(path.read_text(encoding="utf-8", errors="replace").splitlines()[-100:])}
+    contents = "\n".join(path.read_text(encoding="utf-8", errors="replace").splitlines()[-100:])
+    return {"service": service, "log": redact_log(contents)}
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("install", "configure", "start", "stop", "restart", "status", "logs"))
+    parser.add_argument(
+        "action",
+        choices=("install", "configure", "start", "stop", "restart", "status", "overview", "logs", "backup", "restore"),
+    )
     parser.add_argument("--mode", choices=("native", "hybrid", "docker"), default="hybrid")
     parser.add_argument("--service", default="api")
+    parser.add_argument("--backup", default="")
     args = parser.parse_args()
     try:
         if args.action == "logs":
-            result = tail_log(args.service)
+            result = tail_log(args.service, args.mode)
+        elif args.action == "overview":
+            result = overview(args.mode)
+        elif args.action == "backup":
+            result = create_database_backup(args.mode)
+        elif args.action == "restore":
+            if not args.backup:
+                raise RuntimeError("Choose an encrypted database backup to restore.")
+            result = restore_database_backup(args.mode, args.backup)
         elif args.action == "install":
             if args.mode == "docker":
                 docker_compose("version", capture=True)

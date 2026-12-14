@@ -3,6 +3,7 @@ const { execFile } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 
+const MODES = ["hybrid", "native", "docker"];
 let windowRef;
 const settingsPath = () => path.join(app.getPath("userData"), "settings.json");
 const readSettings = () => {
@@ -24,17 +25,27 @@ function validateProject(root) {
   return { root, script };
 }
 
-function runController(action, mode, service) {
-  const validActions = ["install", "configure", "start", "stop", "restart", "status", "logs"];
-  const validModes = ["hybrid", "native", "docker"];
-  const validServices = ["api", "worker", "beat", "web", "controller"];
-  if (!validActions.includes(action) || !validModes.includes(mode) || !validServices.includes(service)) {
+function runController(action, mode, service, options = {}) {
+  const validActions = ["install", "configure", "start", "stop", "restart", "status", "overview", "logs", "backup", "restore"];
+  const validServices = ["api", "worker", "beat", "web", "postgres", "redis", "minio", "controller"];
+  if (!validActions.includes(action) || !MODES.includes(mode) || !validServices.includes(service)) {
     throw new Error("Unsupported control-center action.");
   }
   const target = validateProject(projectRoot());
   const python = process.env.RAMAMETUBE_PYTHON || "python3";
   const args = [target.script, action, "--mode", mode];
   if (action === "logs") args.push("--service", service);
+  if (action === "restore") {
+    const backupPath = options.backupPath;
+    if (typeof backupPath !== "string" || !path.isAbsolute(backupPath)) {
+      throw new Error("Choose a local encrypted backup file.");
+    }
+    const backupStat = fs.lstatSync(backupPath);
+    if (backupStat.isSymbolicLink() || !backupStat.isFile() || ![".age", ".gpg"].includes(path.extname(backupPath))) {
+      throw new Error("The selected restore file must be a regular .age or .gpg backup.");
+    }
+    args.push("--backup", backupPath);
+  }
   return new Promise((resolve, reject) => {
     execFile(python, args, {
       cwd: target.root,
@@ -68,7 +79,18 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
-  ipcMain.handle("project:get", () => ({ projectRoot: projectRoot() }));
+  ipcMain.handle("project:get", () => {
+    const settings = readSettings();
+    return {
+      projectRoot: projectRoot(),
+      preferredMode: MODES.includes(settings.preferredMode) ? settings.preferredMode : "hybrid"
+    };
+  });
+  ipcMain.handle("settings:mode", (_event, mode) => {
+    if (!MODES.includes(mode)) throw new Error("Unsupported runtime mode.");
+    writeSettings({ ...readSettings(), preferredMode: mode });
+    return { preferredMode: mode };
+  });
   ipcMain.handle("project:choose", async () => {
     const result = await dialog.showOpenDialog(windowRef, {
       title: "Choose the RamaMeTube project folder",
@@ -82,6 +104,39 @@ app.whenReady().then(() => {
   ipcMain.handle("control:run", async (_event, payload) => {
     if (!payload || typeof payload.action !== "string") throw new Error("Invalid control request.");
     return runController(payload.action, payload.mode || "hybrid", payload.service || "api");
+  });
+  ipcMain.handle("backup:restore", async (_event, mode) => {
+    if (!MODES.includes(mode) || mode === "native") {
+      throw new Error("Restore is available only in Hybrid or Docker mode.");
+    }
+    const selected = await dialog.showOpenDialog(windowRef, {
+      title: "Choose an encrypted RamaMeTube database backup",
+      properties: ["openFile"],
+      filters: [{ name: "Encrypted database backups", extensions: ["age", "gpg"] }]
+    });
+    if (selected.canceled || !selected.filePaths[0]) return { canceled: true };
+    const confirmation = await dialog.showMessageBox(windowRef, {
+      type: "warning",
+      buttons: ["Cancel", "Restore database"],
+      defaultId: 0,
+      cancelId: 0,
+      title: "Confirm database restore",
+      message: "Restore will replace the active RamaMeTube database.",
+      detail: "Before changing it, Control Center creates an encrypted safety backup and restores the selected archive into a temporary database. The current database is retained under a rollback name; media files are not changed. Continue only with a trusted backup and configured encryption keys."
+    });
+    if (confirmation.response !== 1) return { canceled: true };
+    return runController("restore", mode, "api", { backupPath: selected.filePaths[0] });
+  });
+  ipcMain.handle("backup:open-folder", async () => {
+    const root = validateProject(projectRoot()).root;
+    const configured = process.env.BACKUP_DIR;
+    const folder = configured
+      ? path.resolve(root, configured)
+      : path.join(root, "backups", "ramametube");
+    fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
+    const error = await shell.openPath(folder);
+    if (error) throw new Error(error);
+    return true;
   });
   ipcMain.handle("link:open", async (_event, url) => {
     const allowed = new Set([

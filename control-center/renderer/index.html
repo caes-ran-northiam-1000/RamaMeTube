@@ -8,52 +8,152 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="top">
-    <div class="brand"><div class="mark">▶</div><div><h1>RamaMeTube</h1><p>Developer Control Center</p></div></div>
-    <button id="chooseProject" class="secondary">Choose project folder</button>
+  <header class="topbar">
+    <div class="brand">
+      <div class="mark" aria-hidden="true">▶</div>
+      <div><h1>RamaMeTube</h1><p>Control Center</p></div>
+    </div>
+    <div class="top-actions">
+      <span id="connection" class="pill muted" role="status">Connecting</span>
+      <button data-url="http://127.0.0.1:7000" class="primary compact">Open app <span aria-hidden="true">↗</span></button>
+    </div>
   </header>
+
   <main>
-    <section class="project panel">
-      <div><span class="eyebrow">PROJECT LOCATION</span><p id="projectPath" class="address-bar" aria-label="Project folder address">No project folder selected</p></div>
-      <span id="connection" class="pill muted">Not connected</span>
+    <section class="workspace panel">
+      <div class="workspace-location">
+        <span class="eyebrow">WORKSPACE</span>
+        <p id="projectPath" class="address-bar">No project folder selected</p>
+      </div>
+      <div class="runtime-picker">
+        <span class="eyebrow">PREFERRED RUNTIME</span>
+        <fieldset class="modes" aria-label="Preferred runtime mode">
+          <label><input type="radio" name="mode" value="hybrid"><span>Hybrid</span></label>
+          <label><input type="radio" name="mode" value="native"><span>Native</span></label>
+          <label><input type="radio" name="mode" value="docker"><span>Docker</span></label>
+        </fieldset>
+      </div>
+      <button id="chooseProject" class="secondary">Choose workspace</button>
     </section>
-    <section class="hero">
-      <div><span class="eyebrow">LOCAL DEVELOPMENT</span><h2>Run your workspace.</h2><p>Start the app, check its services, and inspect logs from one place.</p></div>
-      <div class="hero-actions">
-        <button id="install" class="secondary">Install / configure</button>
-        <button id="start" class="primary">Start services</button>
-        <button id="stop" class="danger">Stop services</button>
+
+    <section class="hero panel">
+      <div class="hero-copy">
+        <span class="eyebrow">ENVIRONMENT</span>
+        <div class="hero-title-row">
+          <h2>Workspace operations</h2>
+          <span id="activeMode" class="mode-badge">Detecting runtime…</span>
+        </div>
+        <p>Start, monitor and safely maintain your local RamaMeTube environment.</p>
+      </div>
+      <div class="hero-actions" aria-label="Workspace actions">
+        <button id="install" class="secondary">Check prerequisites</button>
+        <button id="configure" class="secondary">Configure workspace</button>
+        <button id="start" class="primary">Start</button>
+        <button id="restart" class="secondary">Restart</button>
+        <button id="stop" class="danger">Stop</button>
       </div>
     </section>
-    <section class="panel mode-panel">
-      <div><span class="eyebrow">RUNTIME MODE</span><h3>Choose how services run</h3></div>
-      <div class="modes">
-        <label><input type="radio" name="mode" value="hybrid" checked><span><b>Hybrid</b><small>Native app + Docker data services</small></span></label>
-        <label><input type="radio" name="mode" value="native"><span><b>Native</b><small>Homebrew database/cache + local media</small></span></label>
-        <label><input type="radio" name="mode" value="docker"><span><b>Docker</b><small>Full Compose development stack</small></span></label>
+
+    <section class="stats-grid" aria-label="Workspace statistics">
+      <article class="stat-card">
+        <div class="stat-heading"><span class="stat-icon status-icon">●</span><span>Health checks</span></div>
+        <strong id="healthyCount" class="stat-value">—</strong>
+        <small id="healthCaption">Waiting for service status</small>
+      </article>
+      <article class="stat-card">
+        <div class="stat-heading"><span class="stat-icon running-icon">↗</span><span>Running services</span></div>
+        <strong id="runningCount" class="stat-value">—</strong>
+        <small id="runningCaption">Project processes and containers</small>
+      </article>
+      <article class="stat-card">
+        <div class="stat-heading"><span class="stat-icon cpu-icon">⌁</span><span>Aggregate CPU</span></div>
+        <strong id="cpuValue" class="stat-value">—</strong>
+        <small id="resourceCaption">Live sample from runtime</small>
+      </article>
+      <article class="stat-card">
+        <div class="stat-heading"><span class="stat-icon disk-icon">▤</span><span>Host disk available</span></div>
+        <strong id="diskValue" class="stat-value">—</strong>
+        <small id="diskCaption">Workspace volume capacity</small>
+      </article>
+    </section>
+
+    <section class="panel resource-panel">
+      <div class="section-heading">
+        <div><span class="eyebrow">RESOURCE MONITOR</span><h3>Recent runtime usage</h3></div>
+        <div class="refresh-tools">
+          <label class="auto-refresh"><input id="autoRefresh" type="checkbox" checked> Auto refresh</label>
+          <button id="refresh" class="secondary">Refresh now</button>
+        </div>
       </div>
-    </section>
-    <section class="service-head"><div><span class="eyebrow">SERVICE OVERVIEW</span><h3>Health and status</h3></div><button id="refresh" class="secondary">Refresh status</button></section>
-    <section class="grid" id="services">
-      <article class="service"><span class="dot muted"></span><b>Frontend</b><small>127.0.0.1:7000</small><strong>Checking…</strong></article>
-      <article class="service"><span class="dot muted"></span><b>API</b><small>localhost:8000</small><strong>Checking…</strong></article>
-      <article class="service"><span class="dot muted"></span><b>PostgreSQL</b><small>localhost:5432</small><strong>Checking…</strong></article>
-      <article class="service"><span class="dot muted"></span><b>Redis</b><small>localhost:6379</small><strong>Checking…</strong></article>
-      <article class="service"><span class="dot muted"></span><b>Worker</b><small>Celery processing</small><strong>Checking…</strong></article>
-      <article class="service"><span class="dot muted"></span><b>Scheduler</b><small>Celery beat</small><strong>Checking…</strong></article>
-    </section>
-    <section class="panel links">
-      <span class="eyebrow">LOCAL ENDPOINTS</span>
-      <button data-url="http://127.0.0.1:7000">Open RamaMeTube ↗</button>
-      <button data-url="http://localhost:8000/docs">API documentation ↗</button>
-      <button data-url="http://localhost:9001">MinIO console ↗</button>
-    </section>
-    <section class="panel logs-panel">
-      <div class="logs-head"><div><span class="eyebrow">DIAGNOSTICS</span><h3>Service logs</h3></div>
-        <select id="logService"><option>api</option><option>worker</option><option>beat</option><option>web</option></select>
-        <button id="loadLogs" class="secondary">Load logs</button>
+      <div class="charts">
+        <article class="chart-card">
+          <div class="chart-heading"><div><span>CPU</span><strong id="cpuChartValue">No sample yet</strong></div><small>Recent samples · %</small></div>
+          <canvas id="cpuChart" width="640" height="150" role="img" aria-label="Recent CPU usage chart"></canvas>
+        </article>
+        <article class="chart-card">
+          <div class="chart-heading"><div><span>Memory in use</span><strong id="memoryValue">No sample yet</strong></div><small id="memoryLimit">Across active services</small></div>
+          <canvas id="memoryChart" width="640" height="150" role="img" aria-label="Recent memory usage chart"></canvas>
+        </article>
       </div>
-      <pre id="logs">Select a project folder, then load service logs.</pre>
+      <div class="resource-footer"><span id="resourceSource">Resource data is collected locally.</span><span id="updatedAt">Not updated yet</span></div>
+      <p id="resourceNotice" class="notice" hidden></p>
+    </section>
+
+    <section class="services-section">
+      <div class="section-heading">
+        <div><span class="eyebrow">SERVICE HEALTH</span><h3>RamaMeTube services</h3></div>
+        <small class="section-hint">Select a service in Diagnostics to inspect its recent logs.</small>
+      </div>
+      <div class="service-grid" id="services" aria-live="polite"></div>
+    </section>
+
+    <section class="lower-grid">
+      <article class="panel backups-panel">
+        <div class="section-heading">
+          <div><span class="eyebrow">DATA PROTECTION</span><h3>Encrypted database backups</h3></div>
+          <span id="backupCount" class="count-badge">0</span>
+        </div>
+        <p class="panel-copy">Create an encrypted PostgreSQL backup before maintenance. Restore stages and validates the archive, then retains the current database for rollback.</p>
+        <div class="backup-latest">
+          <span class="backup-mark" aria-hidden="true">↧</span>
+          <div><strong id="latestBackup">No project backups found</strong><small id="backupLocation">Project backup folder</small></div>
+        </div>
+        <div id="backupList" class="backup-list" aria-label="Recent encrypted backups"></div>
+        <div class="backup-actions">
+          <button id="createBackup" class="primary">Create encrypted backup</button>
+          <button id="restoreBackup" class="danger">Restore backup…</button>
+          <button id="openBackups" class="secondary">Open backup folder</button>
+        </div>
+        <p class="fine-print">Requires AGE_RECIPIENT or GPG_PASSPHRASE_FILE for the safety backup. Restore also needs AGE_IDENTITY_FILE for .age archives. Database restore is available only in Hybrid or Docker mode; media files are not changed.</p>
+      </article>
+
+      <article class="panel logs-panel">
+        <div class="section-heading">
+          <div><span class="eyebrow">DIAGNOSTICS</span><h3>Recent service logs</h3></div>
+        </div>
+        <div class="logs-tools">
+          <label for="logService" class="visually-hidden">Log service</label>
+          <select id="logService">
+            <option value="api">API</option>
+            <option value="worker">Worker</option>
+            <option value="beat">Scheduler</option>
+            <option value="web">Frontend</option>
+            <option value="postgres">PostgreSQL</option>
+            <option value="redis">Redis</option>
+            <option value="minio">Media storage</option>
+            <option value="controller">Control Center</option>
+          </select>
+          <button id="loadLogs" class="secondary">Load recent logs</button>
+        </div>
+        <pre id="logs" aria-live="polite">Choose a workspace to inspect recent logs.</pre>
+        <p class="fine-print">Log output is limited to recent lines and common credential patterns are redacted locally.</p>
+      </article>
+    </section>
+
+    <section class="panel endpoints-panel">
+      <div><span class="eyebrow">LOCAL ENDPOINTS</span><h3>Developer tools</h3></div>
+      <button data-url="http://127.0.0.1:8000/docs">API documentation <span aria-hidden="true">↗</span></button>
+      <button data-url="http://127.0.0.1:9001">Media storage console <span aria-hidden="true">↗</span></button>
     </section>
     <p id="message" role="status" aria-live="polite"></p>
   </main>
