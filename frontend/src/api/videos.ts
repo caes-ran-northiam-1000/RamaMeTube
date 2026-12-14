@@ -24,6 +24,7 @@ export interface TagCount { name: string; count: number; }
 export interface TranscriptSegment { id: number; language: string; start_seconds: number; end_seconds: number; text: string; }
 export interface TranscriptPage { items: TranscriptSegment[]; total: number; }
 export interface SuggestedChapter { title: string; start_seconds: number; reason: "opening" | "pause" | "interval"; }
+export interface TagSuggestion { name: string; reason: string; score: number; }
 export interface SearchHit {
   kind: "video" | "tag" | "note" | "journal" | "transcript";
   video_id: string;
@@ -59,6 +60,7 @@ export const videosApi = {
   list: (params: VideoListParams = {}) => request<VideoList>("/videos", { query: { ...params } }),
   duplicates: () => request<{ groups: { content_hash: string; videos: { video_id: string; title: string; size_bytes: number; created_at: string }[] }[] }>("/videos/duplicates"),
   get: (videoId: string) => request<VideoDetail>("/videos/" + videoId),
+  tagSuggestions: (videoId: string) => request<{ items: TagSuggestion[]; based_on: string }>("/videos/" + videoId + "/tag-suggestions"),
   bulkUpdate: (videoIds: string[], patch: { folder_path?: string; is_favorite?: boolean; watch_later?: boolean; tags?: string[] }) =>
     request<{ updated: number; video_ids: string[] }>("/videos/bulk", { method: "PATCH", json: { video_ids: videoIds, ...patch } }),
   update: (videoId: string, patch: { title?: string; folder_path?: string; is_favorite?: boolean; watch_later?: boolean; tags?: string[] }) =>

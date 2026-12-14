@@ -315,3 +315,67 @@ def bulk_update_videos(db: Session, user: User, video_ids: list[str], data: dict
 
     db.commit()
     return {"updated": len(rows), "video_ids": ids}
+
+
+
+def suggest_tags(db: Session, user: User, video_id: str) -> dict:
+    """Suggest existing account tags from related titles and matching folders."""
+    import re
+
+    target = get_owned(db, Video, user, video_id)
+    stop_words = {
+        "the", "and", "for", "with", "from", "this", "that", "your", "video",
+        "clip", "final", "edit", "copy", "new", "old", "2024", "2025", "2026",
+    }
+
+    def words(value: str) -> set[str]:
+        return {
+            word.casefold()
+            for word in re.findall(r"[A-Za-z0-9]{3,}", value or "")
+            if word.casefold() not in stop_words
+        }
+
+    target_words = words(" ".join([target.title, target.description, target.original_filename]))
+    existing = set(
+        db.scalars(
+            select(Tag.name)
+            .join(video_tags, video_tags.c.tag_id == Tag.id)
+            .where(video_tags.c.video_id == target.id, Tag.user_id == user.id)
+        ).all()
+    )
+    related_rows = db.execute(
+        select(Video, Tag.name)
+        .join(video_tags, video_tags.c.video_id == Video.id)
+        .join(Tag, Tag.id == video_tags.c.tag_id)
+        .where(
+            Video.user_id == user.id,
+            Video.deleted_at.is_(None),
+            Video.status == VideoStatus.ready,
+            Video.id != target.id,
+        )
+        .order_by(Video.created_at.desc())
+        .limit(2000)
+    ).all()
+
+    scores: dict[str, float] = {}
+    reasons: dict[str, str] = {}
+    for candidate, tag_name in related_rows:
+        if tag_name in existing:
+            continue
+        overlap = len(target_words & words(" ".join([
+            candidate.title, candidate.description, candidate.original_filename,
+        ])))
+        same_folder = candidate.folder_path == target.folder_path
+        score = (3.0 if same_folder else 0.0) + (2.0 * overlap)
+        if score <= 0:
+            continue
+        scores[tag_name] = scores.get(tag_name, 0.0) + score
+        reason = "Used in this folder" if same_folder else "Used on related titles"
+        if tag_name not in reasons or reason == "Used in this folder":
+            reasons[tag_name] = reason
+
+    items = [
+        {"name": name, "reason": reasons[name], "score": round(score, 2)}
+        for name, score in sorted(scores.items(), key=lambda entry: (-entry[1], entry[0].casefold()))[:10]
+    ]
+    return {"items": items, "based_on": "your library"}

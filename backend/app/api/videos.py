@@ -111,6 +111,11 @@ def suggested_chapters(video_id: str, user: CurrentUser, db: DbSession):
     return suggest_chapters(db, user, video_id)
 
 
+@router.get("/videos/{video_id}/tag-suggestions")
+def video_tag_suggestions(video_id: str, user: CurrentUser, db: DbSession):
+    return video_service.suggest_tags(db, user, video_id)
+
+
 @router.patch("/videos/{video_id}")
 def patch_video(video_id: str, body: VideoPatchIn, user: CurrentUser, db: DbSession):
     return video_service.update_video(db, user, video_id, body.model_dump(exclude_unset=True))

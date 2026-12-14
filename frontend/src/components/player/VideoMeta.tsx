@@ -24,9 +24,30 @@ export function VideoMeta({ video, onShare, onChange }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [descriptionExpanded, setDescriptionExpanded] = useState(false);
   const [saveOpen, setSaveOpen] = useState(false);
+  const [suggestions, setSuggestions] = useState<{ name: string; reason: string }[]>([]);
+  const [suggestionsLoading, setSuggestionsLoading] = useState(false);
   const enqueue = useQueueStore((s) => s.enqueue);
   const description = video.description?.trim() ?? "";
   const descriptionCanCollapse = description.length > 260;
+
+  async function loadTagSuggestions() {
+    setSuggestionsLoading(true);
+    try {
+      const result = await videosApi.tagSuggestions(video.public_id);
+      setSuggestions(result.items);
+    } catch {
+      setError("Could not suggest tags from your library.");
+    } finally {
+      setSuggestionsLoading(false);
+    }
+  }
+
+  function addSuggestedTag(name: string) {
+    const current = tags.split(",").map((tag) => tag.trim()).filter(Boolean);
+    if (!current.some((tag) => tag.toLowerCase() === name.toLowerCase())) {
+      setTags([...current, name].join(", "));
+    }
+  }
 
   async function save() {
     setError(null);
@@ -74,6 +95,22 @@ export function VideoMeta({ video, onShare, onChange }: Props) {
         <label>Title<input value={title} onChange={(e) => setTitle(e.target.value)} required /></label>
         <label>Folder<input value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="Trips/2026" /></label>
         <label>Tags, comma separated<input value={tags} onChange={(e) => setTags(e.target.value)} /></label>
+        <div className="tag-suggestion-tools">
+          <button type="button" onClick={() => void loadTagSuggestions()} disabled={suggestionsLoading}>
+            {suggestionsLoading ? "Finding related tags…" : "Suggest tags from my library"}
+          </button>
+          {suggestions.length > 0 && (
+            <ul className="tag-suggestions" aria-label="Suggested tags">
+              {suggestions.map((suggestion) => (
+                <li key={suggestion.name}>
+                  <button type="button" onClick={() => addSuggestedTag(suggestion.name)}>
+                    + {suggestion.name}<small>{suggestion.reason}</small>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
         {error && <p role="alert" className="error">{error}</p>}
         <div className="row">
           <button type="submit">Save</button>

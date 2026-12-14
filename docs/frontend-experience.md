@@ -91,3 +91,8 @@ The Up Next queue is stored locally using the app's guarded local-storage adapte
 ## Transcript chapters
 
 The watch page can show suggested chapter stops generated from transcript timing. The current chaptering heuristic uses longer silences and long section intervals, with a short transcript excerpt as the label. It does not claim semantic understanding or modify the source transcript. Each suggestion is a direct seek action; transcript text search remains separately available.
+
+
+## Metadata suggestions
+
+The video editor can suggest tags from the same account's existing tag vocabulary. Ranking uses shared folder membership and overlapping title/description/filename terms; suggestions are optional and require an explicit click to add. No content is sent to an external AI service and no metadata is changed until the user saves the editor.
