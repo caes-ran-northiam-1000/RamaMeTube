@@ -1,0 +1,27 @@
+{
+  "name": "ramametube-control-center",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Standalone macOS desktop control center for RamaMeTube development",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "package:mac": "electron-builder --mac dmg zip",
+    "package:dir": "electron-builder --dir"
+  },
+  "devDependencies": {
+    "electron": "^34.3.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.ramametube.controlcenter",
+    "productName": "RamaMeTube Control Center",
+    "asar": true,
+    "files": ["main.cjs", "preload.cjs", "renderer/**/*", "package.json"],
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "target": ["dmg", "zip"]
+    },
+    "directories": { "output": "release" }
+  }
+}

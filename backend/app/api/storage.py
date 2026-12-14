@@ -1,9 +1,11 @@
-from fastapi import APIRouter, Request, status
+from typing import Annotated
+
+from fastapi import APIRouter, Query, Request, status
 from pydantic import BaseModel
 
 from app.core.request import get_client_ip
 from app.dependencies import CurrentDevice, CurrentUser, DbSession
-from app.services import auth_service, export_service, quota_service
+from app.services import audit_service, auth_service, diagnostics_service, export_service, quota_service
 
 router = APIRouter(tags=["Storage"])
 
@@ -32,6 +34,21 @@ def start_export(user: CurrentUser, db: DbSession):
 @router.get("/storage/export/{job_id}")
 def export_status(job_id: str, user: CurrentUser, db: DbSession):
     return export_service.status(db, user, job_id)
+
+
+@router.get("/system/diagnostics")
+def system_diagnostics(user: CurrentUser):
+    # Health details are intentionally status-only; no hostnames, credentials or secrets.
+    return diagnostics_service.snapshot()
+
+
+@router.get("/account/activity")
+def account_activity(
+    user: CurrentUser,
+    db: DbSession,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+):
+    return audit_service.recent_events(db, user.id, limit=limit)
 
 
 @router.delete("/account", status_code=status.HTTP_202_ACCEPTED)

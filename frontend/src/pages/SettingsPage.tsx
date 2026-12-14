@@ -4,6 +4,8 @@ import { StorageSection } from "../components/settings/StorageSection";
 import { ExportSection } from "../components/settings/ExportSection";
 import { DevicesSection } from "../components/settings/DevicesSection";
 import { DangerZone } from "../components/settings/DangerZone";
+import { SecurityActivitySection } from "../components/settings/SecurityActivitySection";
+import { SystemDiagnosticsSection } from "../components/settings/SystemDiagnosticsSection";
 
 export default function SettingsPage() {
   // Sections that change account state tell the page to re-read it.
@@ -17,6 +19,8 @@ export default function SettingsPage() {
       <StorageSection />
       <ExportSection />
       <DevicesSection />
+      <SecurityActivitySection />
+      <SystemDiagnosticsSection />
       <DangerZone />
     </main>
   );

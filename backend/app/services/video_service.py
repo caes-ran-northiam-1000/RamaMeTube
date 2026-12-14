@@ -267,3 +267,115 @@ def capture_frame(db: Session, user: User, video_id: str, seconds: float) -> byt
     if proc.returncode != 0 or not proc.stdout:
         raise AppError("Could not capture that frame")
     return proc.stdout
+
+
+
+def bulk_update_videos(db: Session, user: User, video_ids: list[str], data: dict) -> dict:
+    """Apply a bounded metadata update to a set of videos owned by one account."""
+    ids = list(dict.fromkeys(video_ids))
+    if not ids:
+        raise AppError("Select at least one video")
+    if len(ids) > 100:
+        raise AppError("Bulk actions are limited to 100 videos")
+
+    rows = db.scalars(
+        select(Video).where(
+            Video.user_id == user.id,
+            Video.deleted_at.is_(None),
+            Video.public_id.in_(ids),
+        )
+    ).all()
+    by_id = {video.public_id: video for video in rows}
+    missing = [video_id for video_id in ids if video_id not in by_id]
+    if missing:
+        from app.core.errors import NotFound
+        raise NotFound("Some videos were not found", details={"missing": missing})
+
+    folder = data.get("folder_path")
+    if folder is not None:
+        folder = folder.strip()
+        if not folder.startswith("/") or ".." in folder.split("/"):
+            raise AppError("Folder must start with '/' and may not contain '..'")
+        folder = folder.rstrip("/") or "/"
+
+    tags = data.get("tags")
+    if tags is not None and (len(tags) > 30 or any(len(tag) > 64 for tag in tags)):
+        raise AppError("Use at most 30 tags, each no longer than 64 characters")
+
+    for video in rows:
+        if folder is not None:
+            video.folder_path = folder
+        if data.get("is_favorite") is not None:
+            video.is_favorite = data["is_favorite"]
+        if data.get("watch_later") is not None:
+            video.watch_later = data["watch_later"]
+        if tags is not None:
+            _sync_tags(db, user, video, tags)
+        video.updated_at = _now()
+
+    db.commit()
+    return {"updated": len(rows), "video_ids": ids}
+
+
+
+def suggest_tags(db: Session, user: User, video_id: str) -> dict:
+    """Suggest existing account tags from related titles and matching folders."""
+    import re
+
+    target = get_owned(db, Video, user, video_id)
+    stop_words = {
+        "the", "and", "for", "with", "from", "this", "that", "your", "video",
+        "clip", "final", "edit", "copy", "new", "old", "2024", "2025", "2026",
+    }
+
+    def words(value: str) -> set[str]:
+        return {
+            word.casefold()
+            for word in re.findall(r"[A-Za-z0-9]{3,}", value or "")
+            if word.casefold() not in stop_words
+        }
+
+    target_words = words(" ".join([target.title, target.description, target.original_filename]))
+    existing = set(
+        db.scalars(
+            select(Tag.name)
+            .join(video_tags, video_tags.c.tag_id == Tag.id)
+            .where(video_tags.c.video_id == target.id, Tag.user_id == user.id)
+        ).all()
+    )
+    related_rows = db.execute(
+        select(Video, Tag.name)
+        .join(video_tags, video_tags.c.video_id == Video.id)
+        .join(Tag, Tag.id == video_tags.c.tag_id)
+        .where(
+            Video.user_id == user.id,
+            Video.deleted_at.is_(None),
+            Video.status == VideoStatus.ready,
+            Video.id != target.id,
+        )
+        .order_by(Video.created_at.desc())
+        .limit(2000)
+    ).all()
+
+    scores: dict[str, float] = {}
+    reasons: dict[str, str] = {}
+    for candidate, tag_name in related_rows:
+        if tag_name in existing:
+            continue
+        overlap = len(target_words & words(" ".join([
+            candidate.title, candidate.description, candidate.original_filename,
+        ])))
+        same_folder = candidate.folder_path == target.folder_path
+        score = (3.0 if same_folder else 0.0) + (2.0 * overlap)
+        if score <= 0:
+            continue
+        scores[tag_name] = scores.get(tag_name, 0.0) + score
+        reason = "Used in this folder" if same_folder else "Used on related titles"
+        if tag_name not in reasons or reason == "Used in this folder":
+            reasons[tag_name] = reason
+
+    items = [
+        {"name": name, "reason": reasons[name], "score": round(score, 2)}
+        for name, score in sorted(scores.items(), key=lambda entry: (-entry[1], entry[0].casefold()))[:10]
+    ]
+    return {"items": items, "based_on": "your library"}

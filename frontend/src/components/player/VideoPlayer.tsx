@@ -3,7 +3,8 @@ import Hls from "hls.js";
 import { videosApi, type PlaybackInfo } from "../../api/videos";
 import { usePlayerStore, type LoopRange } from "../../store/playerStore";
 import { useWatchProgress } from "../../hooks/useWatchProgress";
-import { loopTarget, qualityLevelIndex } from "../../lib/playerLogic";
+import { useMediaSession } from "../../hooks/useMediaSession";
+import { loopTarget, playbackRecoveryAction, qualityLevelIndex } from "../../lib/playerLogic";
 import { useKeyboardShortcuts } from "../../hooks/useKeyboardShortcuts";
 import { ProgressBar } from "./ProgressBar";
 import { Controls } from "./Controls";
@@ -30,9 +31,14 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
   const videoRef = useRef<HTMLVideoElement>(null);
   const hlsRef = useRef<Hls | null>(null);
   const autoPlayRef = useRef(autoPlay);
+  const recoveryTimerRef = useRef<number | null>(null);
+  const usesHlsRef = useRef(false);
   autoPlayRef.current = autoPlay;
   const [pendingLoopStart, setPendingLoopStart] = useState<number | null>(null);
   const [canSwitchQuality, setCanSwitchQuality] = useState(false);
+  const [playbackError, setPlaybackError] = useState<string | null>(null);
+  const [playbackNotice, setPlaybackNotice] = useState<string | null>(null);
+  const [sourceAttempt, setSourceAttempt] = useState(0);
   useImperativeHandle(ref, () => ({ getVideo: () => videoRef.current }), []);
 
   const playing = usePlayerStore((s) => s.playing);
@@ -53,40 +59,97 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
   const setDuration = usePlayerStore((s) => s.setDuration);
   const setPlaying = usePlayerStore((s) => s.setPlaying);
 
-  // Attach the source. Re-runs only when the stream changes.
+  // Attach the source and recover from a bounded number of fatal HLS faults.
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
+    let active = true;
+    let networkRecoveries = 0;
+    let mediaRecoveries = 0;
     const src = videosApi.masterPlaylistUrl(info);
+    setPlaybackError(null);
+    setPlaybackNotice(null);
     setCanSwitchQuality(Hls.isSupported());
+    usesHlsRef.current = Hls.isSupported();
 
     if (Hls.isSupported()) {
       const hls = new Hls({ capLevelToPlayerSize: true });
       hlsRef.current = hls;
+      hls.on(Hls.Events.ERROR, (_event, data) => {
+        if (!data.fatal || !active) return;
+
+        const recoveryAction = playbackRecoveryAction(data.type, networkRecoveries, mediaRecoveries);
+        if (recoveryAction === "retry-network") {
+          networkRecoveries += 1;
+          setPlaybackNotice("Connection interrupted. Reconnecting stream (" + networkRecoveries + "/2)…");
+          if (recoveryTimerRef.current !== null) window.clearTimeout(recoveryTimerRef.current);
+          recoveryTimerRef.current = window.setTimeout(() => {
+            recoveryTimerRef.current = null;
+            if (active && hlsRef.current === hls) hls.startLoad();
+          }, 800 * networkRecoveries);
+          return;
+        }
+
+        if (recoveryAction === "recover-media") {
+          mediaRecoveries += 1;
+          setPlaybackNotice("Recovering the video decoder (" + mediaRecoveries + "/2)…");
+          hls.recoverMediaError();
+          return;
+        }
+
+        setPlaybackError("This video stream could not be loaded. Check your connection and try again.");
+        hls.destroy();
+        if (hlsRef.current === hls) hlsRef.current = null;
+      });
       hls.loadSource(src);
       hls.attachMedia(video);
-      hls.on(Hls.Events.ERROR, (_e, data) => {
-        if (data.fatal) hls.destroy();
-      });
     } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
-      video.src = src; // Safari plays HLS natively. Quality switching isn't available here.
+      video.src = src;
+      video.load();
+    } else {
+      setPlaybackError("This browser cannot play this video format. Try a current version of Safari, Chrome, or Firefox.");
     }
 
     const resume = info.resume_seconds;
     const onLoaded = () => {
       if (resume > 0 && resume < video.duration - 5) video.currentTime = resume;
-      if (autoPlayRef.current) void video.play().catch(() => undefined);
+      if (autoPlayRef.current) {
+        void video.play().catch(() => {
+          if (active) setPlaybackNotice("Autoplay was blocked. Press Play when you are ready.");
+        });
+      }
     };
     video.addEventListener("loadedmetadata", onLoaded, { once: true });
 
     return () => {
+      active = false;
       video.removeEventListener("loadedmetadata", onLoaded);
+      if (recoveryTimerRef.current !== null) {
+        window.clearTimeout(recoveryTimerRef.current);
+        recoveryTimerRef.current = null;
+      }
       hlsRef.current?.destroy();
       hlsRef.current = null;
       video.removeAttribute("src");
       video.load();
     };
-  }, [info]);
+  }, [info, sourceAttempt]);
+
+  // Retry automatically when connectivity returns instead of leaving a dead stream on screen.
+  useEffect(() => {
+    const onOffline = () => setPlaybackNotice("You are offline. Playback will reconnect when your connection returns.");
+    const onOnline = () => {
+      setPlaybackNotice("Connection restored. Reconnecting…");
+      if (hlsRef.current) hlsRef.current.startLoad();
+      else setSourceAttempt((attempt) => attempt + 1);
+    };
+    window.addEventListener("offline", onOffline);
+    window.addEventListener("online", onOnline);
+    return () => {
+      window.removeEventListener("offline", onOffline);
+      window.removeEventListener("online", onOnline);
+    };
+  }, []);
 
   // Apply the remembered volume, mute and speed.
   useEffect(() => {
@@ -103,38 +166,63 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
     if (!hls) return;
     const index = qualityLevelIndex(hls.levels, quality);
     if (index >= -1) hls.currentLevel = index;
-  }, [quality, info]);
+  }, [quality, info, sourceAttempt]);
+
+  const requestPlay = useCallback(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    void video.play().catch(() => setPlaybackNotice("Playback could not start. Press Play to retry."));
+  }, []);
+
+  const togglePlay = useCallback(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused) requestPlay();
+    else video.pause();
+  }, [requestPlay]);
+
+  const pausePlayback = useCallback(() => videoRef.current?.pause(), []);
+
+  const seekTo = useCallback((seconds: number) => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.currentTime = Math.max(0, Math.min(video.duration || 0, seconds));
+  }, []);
+
+  const seekBy = useCallback((delta: number) => {
+    seekTo((videoRef.current?.currentTime ?? 0) + delta);
+  }, [seekTo]);
+
+  const fullscreen = useCallback(() => {
+    void videoRef.current?.requestFullscreen?.();
+  }, []);
+
+  // Expose playback to system media keys, headset buttons and lock-screen controls.
+  useMediaSession({
+    videoId,
+    title,
+    playing,
+    currentTime,
+    duration,
+    playbackRate: rate,
+    onPlay: requestPlay,
+    onPause: pausePlayback,
+    onSeek: seekTo,
+  });
 
   // A-B loop: when playback reaches the end point, jump back to the start.
   const onTimeUpdate = useCallback(() => {
-    const v = videoRef.current;
-    if (!v) return;
-    setTime(v.currentTime);
-    const target = loopTarget(v.currentTime, loop);
-    if (target !== null) v.currentTime = target;
+    const video = videoRef.current;
+    if (!video) return;
+    setTime(video.currentTime);
+    const target = loopTarget(video.currentTime, loop);
+    if (target !== null) video.currentTime = target;
   }, [loop, setTime]);
 
   useWatchProgress(videoId, () => {
-    const v = videoRef.current;
-    return v ? { position: v.currentTime, duration: v.duration || 0 } : null;
+    const video = videoRef.current;
+    return video ? { position: video.currentTime, duration: video.duration || 0 } : null;
   });
-
-  const togglePlay = () => {
-    const v = videoRef.current;
-    if (!v) return;
-    if (v.paused) void v.play();
-    else v.pause();
-  };
-
-  const seekTo = (seconds: number) => {
-    const v = videoRef.current;
-    if (!v) return;
-    v.currentTime = Math.max(0, Math.min(v.duration || 0, seconds));
-  };
-
-  const seekBy = (delta: number) => seekTo((videoRef.current?.currentTime ?? 0) + delta);
-
-  const fullscreen = () => void videoRef.current?.requestFullscreen?.();
 
   function markStart(seconds: number) {
     setPendingLoopStart(seconds);
@@ -173,17 +261,47 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
         playsInline
         preload="metadata"
         aria-label={title}
-        onPlay={() => setPlaying(true)}
+        onPlay={() => {
+          setPlaying(true);
+          setPlaybackError(null);
+          setPlaybackNotice(null);
+        }}
         onPause={() => setPlaying(false)}
+        onError={() => {
+          if (!usesHlsRef.current) {
+            setPlaybackError("The video could not be played. Check the stream and try again.");
+          }
+        }}
         onTimeUpdate={onTimeUpdate}
-        onEnded={onEnded}
-        onDurationChange={(e) => setDuration(e.currentTarget.duration || 0)}
-        onVolumeChange={(e) => {
-          const video = e.currentTarget;
+        onEnded={() => {
+          setPlaying(false);
+          onEnded?.();
+        }}
+        onDurationChange={(event) => setDuration(event.currentTarget.duration || 0)}
+        onVolumeChange={(event) => {
+          const video = event.currentTarget;
           if (Math.abs(video.volume - volume) > 0.001) setVolume(video.volume);
           if (video.muted !== muted) setMuted(video.muted);
         }}
       />
+
+      {playbackError && (
+        <div className="player-error" role="alert">
+          <p>{playbackError}</p>
+          <button
+            type="button"
+            onClick={() => {
+              setPlaybackNotice(null);
+              setSourceAttempt((attempt) => attempt + 1);
+            }}
+          >
+            Reload stream
+          </button>
+        </div>
+      )}
+      {playbackNotice && !playbackError && (
+        <p className="player-notice" role="status">{playbackNotice}</p>
+      )}
 
       <ProgressBar currentTime={currentTime} duration={duration} loop={loop} onSeek={seekTo} />
 

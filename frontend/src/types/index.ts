@@ -140,6 +140,8 @@ export interface Usage {
   percent: number;
   originals_bytes: number;
   transcodes_bytes: number;
+  other_bytes?: number;
+  available_bytes?: number;
   max_upload_bytes: number;
 }
 

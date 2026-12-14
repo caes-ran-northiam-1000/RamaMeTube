@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self';">
+  <title>RamaMeTube Control Center</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><div class="mark">▶</div><div><h1>RamaMeTube</h1><p>Developer Control Center</p></div></div>
+    <button id="chooseProject" class="secondary">Choose project folder</button>
+  </header>
+  <main>
+    <section class="project panel">
+      <div><span class="eyebrow">PROJECT LOCATION</span><p id="projectPath" class="address-bar" aria-label="Project folder address">No project folder selected</p></div>
+      <span id="connection" class="pill muted">Not connected</span>
+    </section>
+    <section class="hero">
+      <div><span class="eyebrow">LOCAL DEVELOPMENT</span><h2>Run your workspace.</h2><p>Start the app, check its services, and inspect logs from one place.</p></div>
+      <div class="hero-actions">
+        <button id="install" class="secondary">Install / configure</button>
+        <button id="start" class="primary">Start services</button>
+        <button id="stop" class="danger">Stop services</button>
+      </div>
+    </section>
+    <section class="panel mode-panel">
+      <div><span class="eyebrow">RUNTIME MODE</span><h3>Choose how services run</h3></div>
+      <div class="modes">
+        <label><input type="radio" name="mode" value="hybrid" checked><span><b>Hybrid</b><small>Native app + Docker data services</small></span></label>
+        <label><input type="radio" name="mode" value="native"><span><b>Native</b><small>Homebrew database/cache + local media</small></span></label>
+        <label><input type="radio" name="mode" value="docker"><span><b>Docker</b><small>Full Compose development stack</small></span></label>
+      </div>
+    </section>
+    <section class="service-head"><div><span class="eyebrow">SERVICE OVERVIEW</span><h3>Health and status</h3></div><button id="refresh" class="secondary">Refresh status</button></section>
+    <section class="grid" id="services">
+      <article class="service"><span class="dot muted"></span><b>Frontend</b><small>localhost:7000</small><strong>Checking…</strong></article>
+      <article class="service"><span class="dot muted"></span><b>API</b><small>localhost:8000</small><strong>Checking…</strong></article>
+      <article class="service"><span class="dot muted"></span><b>PostgreSQL</b><small>localhost:5432</small><strong>Checking…</strong></article>
+      <article class="service"><span class="dot muted"></span><b>Redis</b><small>localhost:6379</small><strong>Checking…</strong></article>
+      <article class="service"><span class="dot muted"></span><b>Worker</b><small>Celery processing</small><strong>Checking…</strong></article>
+      <article class="service"><span class="dot muted"></span><b>Scheduler</b><small>Celery beat</small><strong>Checking…</strong></article>
+    </section>
+    <section class="panel links">
+      <span class="eyebrow">LOCAL ENDPOINTS</span>
+      <button data-url="http://localhost:7000">Open RamaMeTube ↗</button>
+      <button data-url="http://localhost:8000/docs">API documentation ↗</button>
+      <button data-url="http://localhost:9001">MinIO console ↗</button>
+    </section>
+    <section class="panel logs-panel">
+      <div class="logs-head"><div><span class="eyebrow">DIAGNOSTICS</span><h3>Service logs</h3></div>
+        <select id="logService"><option>api</option><option>worker</option><option>beat</option><option>web</option></select>
+        <button id="loadLogs" class="secondary">Load logs</button>
+      </div>
+      <pre id="logs">Select a project folder, then load service logs.</pre>
+    </section>
+    <p id="message" role="status" aria-live="polite"></p>
+  </main>
+  <script src="renderer.js"></script>
+</body>
+</html>

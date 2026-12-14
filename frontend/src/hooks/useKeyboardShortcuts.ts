@@ -2,11 +2,33 @@ import { useEffect, useRef } from "react";
 
 export type ShortcutMap = Record<string, () => void>;
 
-const TEXT_TAGS = new Set(["INPUT", "TEXTAREA", "SELECT"]);
+const TEXT_TAGS = new Set(["INPUT", "TEXTAREA", "SELECT", "OPTION"]);
+const INTERACTIVE_SELECTOR = [
+  "button",
+  "a[href]",
+  "input",
+  "textarea",
+  "select",
+  "summary",
+  "[role='button']",
+  "[role='link']",
+  "[role='menuitem']",
+  "[role='slider']",
+  "[role='checkbox']",
+  "[role='radio']",
+  "[contenteditable='true']",
+  "[tabindex]:not([tabindex='-1'])",
+].join(",");
 
 function isTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
-  return target.isContentEditable || target.hasAttribute("contenteditable") || TEXT_TAGS.has(target.tagName);
+  if (target.isContentEditable || target.hasAttribute("contenteditable")) return true;
+  if (TEXT_TAGS.has(target.tagName)) return true;
+
+  // Preserve native keyboard behavior for focused controls and links. The video
+  // element itself remains eligible so the player can still be operated by keys.
+  if (target.tagName === "VIDEO") return false;
+  return target.closest(INTERACTIVE_SELECTOR) !== null;
 }
 
 /**

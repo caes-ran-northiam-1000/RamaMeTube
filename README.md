@@ -10,15 +10,27 @@ The full product and system design lives in [`docs/RamaMeTubeDesign.md`](docs/Ra
 
 - **Private accounts and device sessions**, with Argon2 password hashing, short-lived access tokens, refresh-token rotation, and optional TOTP two-factor authentication.
 - **Resumable uploads** with chunk handling, storage quotas, and duplicate detection.
+- **Persistent upload recovery** remembers the upload queue and keeps selected files in browser-local IndexedDB. A reload can resume from the server's acknowledged chunks; reselect the same file if browser storage has been cleared or is unavailable.
 - **Adaptive video playback** through FFmpeg-generated HLS renditions, thumbnails, and previews.
 - **Transcript browsing** with searchable, timestamped lines that jump directly to the matching moment. Automatic speech transcription is optional and disabled by default; generated transcripts are shown when available.
 - **Library and discovery** with grid/list views, seeded shuffle feed, favorites, collections, and search.
+- **Keyboard-first workspace** with a global quick-action palette, reusable recent searches, appearance controls, and responsive desktop/mobile navigation.
 - **Canvas** notes, memos, journal entries, checklists, and photo cards linked to videos and timestamps.
 - **Privacy controls** including share links, trash recovery, device management, and data export.
 - **Installable frontend PWA** with a basic offline app shell.
 - **Background processing** using Celery and Redis; PostgreSQL stores user and library metadata; MinIO provides private object storage.
 
-## macOS requirements
+
+### Frontend shortcuts
+
+- **Command or Control + K** opens Quick Actions from anywhere in the signed-in workspace.
+- **/** opens the same palette when focus is not inside a text field.
+- **Arrow keys** move through palette actions, **Enter** selects, and **Escape** closes it.
+- **R** reshuffles the home feed while the Shuffle/For you feed is active.
+
+The library also offers grid and compact list views. Search includes reusable recent queries, while the appearance control cycles between System, Light and Dark.
+
+## Docker development requirements
 
 1. Install **Docker Desktop for Mac** and launch it. Wait until Docker Desktop reports that its engine is running.
 2. Make sure the `docker compose` command works in Terminal. Docker Desktop includes Compose v2.
@@ -30,7 +42,37 @@ The full product and system design lives in [`docs/RamaMeTubeDesign.md`](docs/Ra
 
 No local Python or Node installation is required for the Docker-based development workflow. The containers provide Python, Node, PostgreSQL, Redis, MinIO, and FFmpeg.
 
-## First run on a Mac
+## Hybrid and native macOS development
+
+For a hybrid setup, run the application processes directly on macOS while reusing the existing Docker Compose database, cache and media volumes. This keeps the current Docker-backed PostgreSQL and MinIO data in place.
+
+Install the native toolchain and configure hybrid mode:
+
+~~~bash
+./scripts/native-install.sh hybrid
+~~~
+
+Start, check and stop the hybrid stack:
+
+~~~bash
+./scripts/native-start.sh hybrid
+./scripts/native-health.sh hybrid
+./scripts/native-stop.sh hybrid
+~~~
+
+Open the app at http://localhost:7000, API docs at http://localhost:8000/docs, and MinIO console at http://localhost:9001. Hybrid mode reuses this checkout's existing Compose named volumes; its stop command never deletes them.
+
+The standalone macOS desktop dashboard is documented in [control-center/](control-center/README.md). Build its DMG/ZIP with:
+
+~~~bash
+cd control-center
+npm install
+npm run package:mac
+~~~
+
+The dashboard offers Hybrid, Native-only, and Docker modes, service lifecycle controls, health status, local service links and logs. Native-only mode uses Homebrew PostgreSQL/Redis and local media storage; it is a separate data store and does not automatically import Docker volume data. Select Docker mode to run the existing complete container stack. Never use docker compose down -v unless you explicitly intend to delete persistent volumes.
+
+## Docker first run on a Mac
 
 Open Terminal and move into the extracted project directory:
 
@@ -50,7 +92,7 @@ Open the app:
 
 | Service | URL |
 |---|---|
-| RamaMeTube app | http://localhost:7040 |
+| RamaMeTube app | http://localhost:7000 |
 | API docs (development only) | http://localhost:8000/docs |
 | MinIO console | http://localhost:9001 |
 
@@ -126,6 +168,12 @@ AGE_RECIPIENT="age1..." make backup-db
 ```
 
 The encrypted backup is placed under `./backups/ramametube` by default. To decrypt a backup later, use the matching private key with `age -d -i ~/ramametube-backup-key.txt backup-file.age | gunzip`. Back up the private key separately; the encrypted archive is not recoverable without it. Optional media mirroring is documented in `infra/backup/backup.sh` and is explicitly unencrypted.
+
+
+
+### Upload recovery and local file retention
+
+The upload queue is remembered in this browser. While an upload is unfinished, its selected file is stored locally in IndexedDB and the server remains the source of truth for received chunks. The file is not copied into the cloud until the normal upload request sends its chunks. Signing out clears the local upload queue and retained file data. Browser privacy settings, quota limits, or clearing site data can remove local copies; when that happens, choose the original file again (its name and size, plus its modified time when available, must match) to continue. Server upload sessions expire after 24 hours of inactivity; retrying an expired session starts a fresh upload from the beginning.
 
 ## Configuration and data
 

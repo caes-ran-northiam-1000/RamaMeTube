@@ -18,17 +18,24 @@ const base: UploadItemData = {
   progress: 0.5,
 };
 
-function renderUpload(item: UploadItemData, onPause = vi.fn(), onResume = vi.fn()) {
+function renderUpload(item: UploadItemData, onPause = vi.fn(), onResume = vi.fn(), onChooseFile = vi.fn()) {
   return {
     ...render(
       <MemoryRouter>
         <ul>
-          <UploadItemComponent item={item} onPause={onPause} onResume={onResume} onCancel={vi.fn()} />
+          <UploadItemComponent
+            item={item}
+            onPause={onPause}
+            onResume={onResume}
+            onChooseFile={onChooseFile}
+            onCancel={vi.fn()}
+          />
         </ul>
       </MemoryRouter>,
     ),
     onPause,
     onResume,
+    onChooseFile,
   };
 }
 
@@ -46,12 +53,18 @@ describe("UploadItem", () => {
     expect(paused.onResume).toHaveBeenCalledWith("local-1");
   });
 
+  it("asks for the original file when local browser storage no longer has it", () => {
+    const view = renderUpload({ ...base, status: "paused", fileMissing: true });
+    fireEvent.click(view.getByRole("button", { name: "Choose file" }));
+    expect(view.onChooseFile).toHaveBeenCalledWith("local-1");
+    expect(view.queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();
+  });
+
   it("retries a failed transcode rather than retrying the upload", async () => {
     vi.mocked(videosApi.retry).mockResolvedValue({ video_id: "v_demo", status: "processing" });
     renderUpload({ ...base, status: "failed", videoId: "v_demo", error: "Transcode failed" });
 
     fireEvent.click(screen.getByRole("button", { name: "Retry processing" }));
-
     await waitFor(() => expect(videosApi.retry).toHaveBeenCalledWith("v_demo"));
   });
 

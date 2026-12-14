@@ -2,9 +2,9 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
+from app.core.metrics import USER_QUOTA_USAGE
 from app.models.user import User
 from app.models.video import Video, VideoRendition
-from app.core.metrics import USER_QUOTA_USAGE
 
 
 def usage(db: Session, user: User) -> dict:
@@ -18,6 +18,8 @@ def usage(db: Session, user: User) -> dict:
         .join(Video, Video.id == VideoRendition.video_id)
         .where(Video.user_id == user.id, Video.deleted_at.is_(None))
     )
+    originals_bytes = int(originals)
+    transcodes_bytes = int(transcodes)
     used = user.used_bytes
     quota = user.quota_bytes
     USER_QUOTA_USAGE.labels(user_id=user.public_id).set(used / quota if quota else 0.0)
@@ -25,8 +27,10 @@ def usage(db: Session, user: User) -> dict:
         "used_bytes": used,
         "quota_bytes": quota,
         "percent": round(100 * used / quota, 1) if quota else 0.0,
-        "originals_bytes": int(originals),
-        "transcodes_bytes": int(transcodes),
+        "originals_bytes": originals_bytes,
+        "transcodes_bytes": transcodes_bytes,
+        "other_bytes": max(0, int(used) - originals_bytes - transcodes_bytes),
+        "available_bytes": max(0, int(quota) - int(used)),
         "max_upload_bytes": get_settings().max_upload_bytes,
     }
 

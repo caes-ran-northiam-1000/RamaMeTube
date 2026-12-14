@@ -1,10 +1,12 @@
 import { NavLink } from "react-router-dom";
+import { Icon, type IconName } from "./icons";
 
-const PRIMARY = [
-  { to: "/", label: "Home", end: true },
-  { to: "/library", label: "Library" },
-  { to: "/upload", label: "Upload" },
-  { to: "/search", label: "Search" },
+const PRIMARY: { to: string; label: string; icon: IconName; end?: boolean }[] = [
+  { to: "/", label: "Home", icon: "home", end: true },
+  { to: "/library", label: "Library", icon: "library" },
+  { to: "/collections", label: "Collections", icon: "collections" },
+  { to: "/upload", label: "Upload", icon: "upload" },
+  { to: "/search", label: "Search", icon: "search" },
 ];
 
 export function BottomNav() {
@@ -17,7 +19,8 @@ export function BottomNav() {
           end={item.end}
           className={({ isActive }) => (isActive ? "bottom-link active" : "bottom-link")}
         >
-          {item.label}
+          <Icon name={item.icon} />
+          <span>{item.label}</span>
         </NavLink>
       ))}
     </nav>

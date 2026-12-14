@@ -17,18 +17,23 @@ function useThumb(videoId: string, enabled: boolean): string | null {
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
-    videosApi
-      .thumbObjectUrl(videoId)
-      .then((url) => !cancelled && setSrc(url))
+    videosApi.retainThumbObjectUrl(videoId)
+      .then((url) => { if (!cancelled) setSrc(url); })
       .catch(() => {});
     return () => {
       cancelled = true;
+      videosApi.releaseThumbObjectUrl(videoId);
     };
   }, [videoId, enabled]);
   return src;
 }
 
-export function VideoCard({ video }: { video: CardData }) {
+export function VideoCard({ video, selectable = false, selected = false, onToggleSelect }: {
+  video: CardData;
+  selectable?: boolean;
+  selected?: boolean;
+  onToggleSelect?: (id: string) => void;
+}) {
   const [useFallback, setUseFallback] = useState(!video.thumb_url);
   useEffect(() => setUseFallback(!video.thumb_url), [video.thumb_url]);
   const fallbackThumb = useThumb(video.id, useFallback);
@@ -36,8 +41,17 @@ export function VideoCard({ video }: { video: CardData }) {
   const duration = video.duration_seconds ?? 0;
 
   return (
-    <li className="video-card">
-      <Link to={`/videos/${video.id}`} aria-label={`${video.title}, ${formatDurationWords(duration)}`}>
+    <li className={selected ? "video-card is-selected" : "video-card"}>
+      {selectable && onToggleSelect && (
+        <button
+          type="button"
+          className="video-card-select"
+          aria-label={selected ? "Deselect " + video.title : "Select " + video.title}
+          aria-pressed={selected}
+          onClick={() => onToggleSelect(video.id)}
+        >{selected ? "✓" : ""}</button>
+      )}
+      <Link to={"/videos/" + video.id} aria-label={video.title + ", " + formatDurationWords(duration)}>
         <div className="thumb">
           {thumb ? (
             <img
@@ -49,7 +63,7 @@ export function VideoCard({ video }: { video: CardData }) {
           ) : <div className="thumb-placeholder" aria-hidden="true" />}
           {duration > 0 && <span className="duration">{formatTime(duration)}</span>}
           {!!video.watch_percent && video.watch_percent > 0 && (
-            <span className="progress" style={{ width: `${Math.min(100, video.watch_percent)}%` }} aria-hidden="true" />
+            <span className="progress" style={{ width: Math.min(100, video.watch_percent) + "%" }} aria-hidden="true" />
           )}
         </div>
         <h3 className="card-title">{video.title}</h3>

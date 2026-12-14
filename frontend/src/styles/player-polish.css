@@ -1,0 +1,25 @@
+/* Playback status layer. */
+.player-notice {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--border));
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.player-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--danger) 8%, var(--surface));
+}
+.player-error p { margin: 0; font-size: 12px; }
+.player-error button { flex: 0 0 auto; }
+@media (max-width: 560px) {
+  .player-error { align-items: flex-start; flex-direction: column; }
+}
