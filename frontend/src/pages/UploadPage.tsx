@@ -25,7 +25,7 @@ export default function UploadPage() {
       setReattachTarget(null);
       if (selected[0]) {
         void reattach(target, selected[0]).then((ok) => {
-          setReattachError(ok ? null : "Select the same original file (name and size must match).");
+          setReattachError(ok ? null : "Select the same original file (name, size, and modification time must match when available).");
         });
       }
       return;

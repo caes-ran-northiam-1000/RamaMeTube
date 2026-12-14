@@ -116,6 +116,47 @@ describe("useChunkedUpload", () => {
     expect(api.putChunk).toHaveBeenCalledWith("u5", 1, expect.any(Blob), expect.anything());
   });
 
+  it("starts a new server session when the previous session expired", async () => {
+    const file = newFile();
+    vi.mocked(getUploadFile).mockResolvedValue(file);
+    useUploadStore.setState({
+      items: [{
+        localId: "expired-upload",
+        name: file.name,
+        size: file.size,
+        uploadId: "u-expired",
+        status: "paused",
+        progress: 0.5,
+      }],
+    });
+    api.uploadStatus
+      .mockResolvedValueOnce({
+        status: "expired",
+        chunk_size: 5,
+        total_chunks: 2,
+        received_chunks: [0],
+      } as never)
+      .mockResolvedValueOnce({
+        status: "open",
+        chunk_size: 5,
+        total_chunks: 2,
+        received_chunks: [],
+      } as never);
+    api.initUpload.mockResolvedValue({ upload_id: "u-fresh", chunk_size: 5, total_chunks: 2 } as never);
+    api.putChunk.mockResolvedValue(undefined as never);
+    api.finishUpload.mockResolvedValue({ video_id: "v-fresh" } as never);
+
+    const { result } = renderHook(() => useChunkedUpload());
+    await act(async () => result.current.restore());
+    act(() => result.current.resume("expired-upload"));
+
+    await waitFor(() => expect(useUploadStore.getState().items[0]?.status).toBe("processing"));
+    expect(api.initUpload).toHaveBeenCalledWith(file.name, file.size);
+    expect(useUploadStore.getState().items[0]?.uploadId).toBe("u-fresh");
+    expect(api.putChunk).toHaveBeenCalledTimes(2);
+    expect(useUploadStore.getState().items[0]?.videoId).toBe("v-fresh");
+  });
+
   it("recovers a server-completed upload after the client missed the finish response", async () => {
     const file = newFile();
     vi.mocked(getUploadFile).mockResolvedValue(file);

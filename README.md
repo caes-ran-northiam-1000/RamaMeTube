@@ -162,7 +162,7 @@ The encrypted backup is placed under `./backups/ramametube` by default. To decry
 
 ### Upload recovery and local file retention
 
-The upload queue is remembered in this browser. While an upload is unfinished, its selected file is stored locally in IndexedDB and the server remains the source of truth for received chunks. The file is not copied into the cloud until the normal upload request sends its chunks. Signing out clears the local upload queue and retained file data. Browser privacy settings, quota limits, or clearing site data can remove local copies; when that happens, choose the original file again (its name and size, plus its modified time when available, must match) to continue. Server upload sessions expire after 24 hours of inactivity.
+The upload queue is remembered in this browser. While an upload is unfinished, its selected file is stored locally in IndexedDB and the server remains the source of truth for received chunks. The file is not copied into the cloud until the normal upload request sends its chunks. Signing out clears the local upload queue and retained file data. Browser privacy settings, quota limits, or clearing site data can remove local copies; when that happens, choose the original file again (its name and size, plus its modified time when available, must match) to continue. Server upload sessions expire after 24 hours of inactivity; retrying an expired session starts a fresh upload from the beginning.
 
 ## Configuration and data
 

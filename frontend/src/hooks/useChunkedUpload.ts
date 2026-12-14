@@ -80,20 +80,33 @@ async function run(localId: string, file: File): Promise<void> {
   try {
     store.update(localId, { status: "uploading", error: undefined, fileMissing: false });
     const existing = useUploadStore.getState().items.find((item) => item.localId === localId);
-    let uploadId = existing?.uploadId;
-    if (!uploadId) {
+    const createSession = async (): Promise<string | null> => {
       const init = await videosApi.initUpload(file.name, file.size);
       if ("duplicate" in init) {
         store.update(localId, { status: "duplicate", videoId: init.video_id, progress: 1 });
-        return;
+        return null;
       }
-      uploadId = init.upload_id;
-      store.update(localId, { uploadId });
+      store.update(localId, { uploadId: init.upload_id, progress: 0 });
+      return init.upload_id;
+    };
+
+    let uploadId = existing?.uploadId ?? null;
+    if (!uploadId) {
+      uploadId = await createSession();
+      if (!uploadId) return;
     }
     if (controller.signal.aborted) throw new DOMException("aborted", "AbortError");
 
-    const status = await videosApi.uploadStatus(uploadId);
+    let status = await videosApi.uploadStatus(uploadId);
     if (controller.signal.aborted) throw new DOMException("aborted", "AbortError");
+    if (status.status === "expired" || status.status === "aborted") {
+      // Expired/aborted sessions have released their quota and cannot accept more chunks.
+      // Keep the local file and start a clean server session instead.
+      uploadId = await createSession();
+      if (!uploadId) return;
+      status = await videosApi.uploadStatus(uploadId);
+      if (controller.signal.aborted) throw new DOMException("aborted", "AbortError");
+    }
     if (status.status === "complete") {
       if (!status.video_id) throw new ApiError(409, "upload_complete_missing_video", "Upload completed; refresh your library to find the video.");
       store.update(localId, { status: "processing", videoId: status.video_id, progress: 1 });
@@ -222,7 +235,7 @@ export function useChunkedUpload() {
     if (file.name !== item.name || file.size !== item.size || (item.lastModified != null && file.lastModified !== item.lastModified)) {
       useUploadStore.getState().update(localId, {
         fileMissing: true,
-        error: "That file does not match the original name and size.",
+        error: "That file does not match the original name, size, and modification time.",
       });
       return false;
     }
