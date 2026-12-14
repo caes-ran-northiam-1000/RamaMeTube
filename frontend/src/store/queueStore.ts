@@ -27,7 +27,7 @@ function createQueueKey(): string {
 }
 
 export const useQueueStore = create<QueueState>()(
-  persist(
+  persist<QueueState, [], [], Pick<QueueState, "items">>(
     (set, get) => ({
       items: [],
       enqueue: (video) =>
