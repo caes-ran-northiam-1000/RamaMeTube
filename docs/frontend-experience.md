@@ -101,3 +101,8 @@ The video editor can suggest tags from the same account's existing tag vocabular
 ## Offline progress sync
 
 The app shell is cached independently from private API responses and media streams. Playback updates queue locally by video and retain only the latest position. Multiple reconnect/manual sync triggers are coalesced into one in-flight pass; newer progress captured while a request is underway is not discarded. The shell displays queued updates and offers a manual retry while online. This does not make original video files available offline.
+
+
+## Pale-blue navigation and input surfaces
+
+The side navigation panel, top search field, full Search-page input surface and project-location address display use the shared `--panel-bg` token: `rgb(233, 243, 253)` (hex `#E9F3FD`). The panel text and border tokens remain dark/high-contrast and are intentionally consistent in both light and dark themes so this user-selected pale-blue surface is retained.

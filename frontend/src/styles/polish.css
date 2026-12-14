@@ -432,3 +432,5 @@ kbd {
 .sync-banner button { min-height: 30px; padding: 5px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); color: var(--text); font-size: 10px; font-weight: 750; }
 .sync-banner button:hover { border-color: var(--accent); background: var(--accent-soft); }
 @media (max-width: 560px) { .sync-banner { align-items: flex-start; flex-direction: column; } }
+
+.sidebar .side-link.active { background: var(--accent-soft); color: var(--accent-strong); }

@@ -1,6 +1,9 @@
 :root {
   color-scheme: light;
   --bg: #f7f5f8;
+  --panel-bg: rgb(233, 243, 253);
+  --panel-text: #20364b;
+  --panel-border: #c8daeb;
   --surface: #ffffff;
   --surface-raised: #ffffff;
   --surface-soft: #f0ecf3;
@@ -26,6 +29,9 @@
   :root:not([data-theme="light"]) {
     color-scheme: dark;
     --bg: #111017;
+  --panel-bg: rgb(233, 243, 253);
+  --panel-text: #20364b;
+  --panel-border: #c8daeb;
     --surface: #191721;
     --surface-raised: #211d2b;
     --surface-soft: #292433;
