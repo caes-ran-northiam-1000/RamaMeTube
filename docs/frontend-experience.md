@@ -111,3 +111,8 @@ The side navigation panel, top search field, full Search-page input surface and 
 ## Upload scheduling and priority
 
 Uploads are scheduled in the order shown in the queue with at most two files uploading concurrently. Each file retains bounded chunk concurrency. Queued and paused files can be reordered to change which starts next; active uploads are not interrupted by reordering. Pause all and Resume available operate on all files whose original is available in the current browser session. Files missing from IndexedDB still require the original file to be reselected.
+
+
+## Storage insight
+
+Settings displays the quota total, original-video bytes, generated rendition bytes, and an "other / in progress" remainder derived from the account quota counter. It also shows remaining quota, the maximum size allowed for a single upload and a high-usage warning. Clearing generated files removes streaming renditions only; it does not remove original uploads.

@@ -441,3 +441,22 @@ kbd {
 .upload-queue-toolbar button { min-height: 32px; padding: 6px 10px; border-radius: 9px; font-size: 10px; }
 .upload-item .row > button[aria-label^="Move"] { min-width: 30px; min-height: 30px; padding: 4px 7px; }
 .upload-item .row > button[aria-label^="Move"]:disabled { opacity: .35; }
+
+
+.storage-meter { display: grid; gap: 12px; }
+.storage-summary { display: flex; align-items: baseline; flex-wrap: wrap; gap: 7px; }
+.storage-summary strong { font-size: 23px; letter-spacing: -.04em; }
+.storage-summary span { color: var(--muted); font-size: 11px; }
+.storage-summary b { margin-left: auto; color: var(--accent-strong); font-size: 12px; font-variant-numeric: tabular-nums; }
+.storage-breakdown-bar { display: flex; width: 100%; height: 12px; overflow: hidden; border-radius: 99px; background: var(--surface-soft); }
+.storage-segment { display: block; height: 100%; min-width: 0; }
+.storage-segment + .storage-segment { border-left: 2px solid var(--surface); }
+.storage-originals { background: var(--accent); }
+.storage-generated { background: var(--success); }
+.storage-other { background: #9ba8b8; }
+.storage-breakdown-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.storage-breakdown-list li { display: grid; grid-template-columns: 10px minmax(0,1fr) auto; align-items: center; gap: 8px; color: var(--muted); font-size: 10px; }
+.storage-breakdown-list strong { color: var(--text); font-size: 10px; font-variant-numeric: tabular-nums; }
+.storage-dot { width: 8px; height: 8px; border-radius: 50%; }
+.storage-footnote { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; color: var(--muted); font-size: 9px; }
+.storage-warning { margin: 0; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--warning) 12%, var(--surface)); color: var(--text); font-size: 10px; }
