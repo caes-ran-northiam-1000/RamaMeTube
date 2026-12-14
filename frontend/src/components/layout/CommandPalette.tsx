@@ -35,6 +35,7 @@ const ACTIONS: Action[] = [
 export function CommandPalette({ open, onClose }: Props) {
   const navigate = useNavigate();
   const inputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLElement>(null);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const setPreference = useThemeStore((state) => state.setPreference);
@@ -52,9 +53,11 @@ export function CommandPalette({ open, onClose }: Props) {
 
   useEffect(() => {
     if (!open) return;
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setQuery("");
     setActiveIndex(0);
     inputRef.current?.focus();
+    return () => previousFocus?.focus();
   }, [open]);
 
   useEffect(() => {
@@ -73,6 +76,20 @@ export function CommandPalette({ open, onClose }: Props) {
       } else if (event.key === "ArrowUp") {
         event.preventDefault();
         setActiveIndex((value) => optionCount ? (value - 1 + optionCount) % optionCount : 0);
+      } else if (event.key === "Tab") {
+        const focusable = dialogRef.current?.querySelectorAll<HTMLElement>(
+          'input:not([disabled]), button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])',
+        );
+        if (!focusable?.length) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
       } else if (event.key === "Enter") {
         event.preventDefault();
         if (showSearchFallback) {
@@ -99,6 +116,7 @@ export function CommandPalette({ open, onClose }: Props) {
   return (
     <div className="command-backdrop" onMouseDown={onClose}>
       <section
+        ref={dialogRef}
         className="command-dialog"
         role="dialog"
         aria-modal="true"
