@@ -81,3 +81,8 @@ The home page includes a recommendation shelf backed by the private `GET /recomm
 ## Bulk library actions
 
 Library multi-select supports up to 100 videos per operation. Updates are scoped to the signed-in user's live videos and applied in one database transaction. Available actions include favourite status, Watch later, folder movement and tag replacement. Bulk changes do not delete originals or bypass the trash workflow.
+
+
+## Persistent playback queue
+
+The Up Next queue is stored locally using the app's guarded local-storage adapter. Queue order survives page refreshes and app restarts on the same browser profile. Clearing site data or using a different browser/device clears that local queue; it is not synchronised to the server. Queue items continue to be consumed by the existing end-of-playback flow.
