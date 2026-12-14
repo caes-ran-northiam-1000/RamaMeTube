@@ -64,13 +64,13 @@ Do not commit .env. Keep it backed up securely. When using Hybrid, the values fr
 
 ## Standalone macOS Control Center
 
-See Control Center documentation for desktop app development and packaging. Build a DMG and ZIP bundle with:
+See [Control Center documentation](../../control-center/README.md) for dashboard behavior, safe backup/restore requirements, and desktop app development. Build a DMG and ZIP bundle with:
 
     cd control-center
-    npm install
+    npm ci
     npm run package:mac
 
-The desktop dashboard supports all three modes, install/configure, start, stop, status/health, local endpoint links and service logs.
+The desktop dashboard supports all three modes, install/configure, start/stop/restart, live health and CPU/memory/disk statistics, recent service logs, local endpoints, and encrypted PostgreSQL backup/restore. It detects the currently running mode separately from the preferred mode and requires explicit confirmation before a restore.
 
 ## Lifecycle commands
 
@@ -80,6 +80,7 @@ The same actions can be run directly through the Python controller:
     python3 scripts/native_control.py configure --mode hybrid
     python3 scripts/native_control.py start --mode hybrid
     python3 scripts/native_control.py status --mode hybrid
+    python3 scripts/native_control.py overview --mode hybrid
     python3 scripts/native_control.py logs --service api --mode hybrid
     python3 scripts/native_control.py stop --mode hybrid
 

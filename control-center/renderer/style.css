@@ -151,6 +151,8 @@ main { max-width: 1320px; margin: 26px auto 42px; padding: 0 30px; }
   font-weight: 650;
   white-space: nowrap;
 }
+.mode-badge.mode-active { background: #19382c; color: #91e0b2; }
+.mode-badge.mode-stopped { background: #2a3542; color: #b7c4d0; }
 .hero-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 
 .stats-grid {
@@ -207,6 +209,8 @@ canvas { display: block; width: 100%; height: 92px; margin-top: 8px; }
 .service-state strong { color: #b7c4d0; font-size: 11px; font-weight: 650; }
 .status-good .service-state strong { color: #8cdeb0; }
 .status-bad .service-state strong { color: #f0a2a0; }
+.service-actions { display: flex; gap: 4px; }
+.service-actions button { min-height: 28px; padding: 3px 7px; font-size: 9px; }
 .service-metrics { display: block; margin-top: 4px; color: #8b9aaa; font-size: 10px; font-variant-numeric: tabular-nums; }
 
 .lower-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 13px; margin-top: 18px; }

@@ -34,9 +34,10 @@ function message(text, isError = false) {
 function lock(value) {
   busy = value;
   ["install", "configure", "start", "restart", "stop", "refresh", "loadLogs",
-    "chooseProject", "createBackup", "restoreBackup", "openBackups"].forEach((id) => {
+    "createBackup", "restoreBackup", "openBackups"].forEach((id) => {
     $(id).disabled = value || !projectRoot;
   });
+  $("chooseProject").disabled = value;
   document.querySelectorAll('input[name="mode"]').forEach((radio) => { radio.disabled = value; });
   $("logService").disabled = value;
   $("autoRefresh").disabled = value;
@@ -105,6 +106,8 @@ function createServiceCard(service, health, stats) {
   state.className = "service-state";
   const status = document.createElement("strong");
   status.textContent = result.text;
+  const actions = document.createElement("div");
+  actions.className = "service-actions";
   const logButton = document.createElement("button");
   logButton.type = "button";
   logButton.className = "secondary compact";
@@ -119,7 +122,15 @@ function createServiceCard(service, health, stats) {
       message(`Logs for ${service.label} are not available in ${health?.mode || selectedMode()} mode.`, true);
     }
   });
-  state.append(status, logButton);
+  const restartButton = document.createElement("button");
+  restartButton.type = "button";
+  restartButton.className = "secondary compact";
+  restartButton.textContent = "Restart";
+  restartButton.disabled = !result.healthy || (health?.mode === "native" && service.resource === "minio");
+  restartButton.setAttribute("aria-label", `Restart ${service.label}`);
+  restartButton.addEventListener("click", () => call("restart-service", service.resource));
+  actions.append(logButton, restartButton);
+  state.append(status, actions);
 
   const metric = resourceFor(service.resource, stats);
   const metrics = document.createElement("small");
@@ -199,14 +210,12 @@ function drawChart(canvasId, samples, color, formatter) {
 function renderStats(stats, health) {
   const checks = statusChecks(health);
   const healthy = checks.filter((item) => item.healthy).length;
-  const running = (health?.services ? Object.values(health.services) : [])
-    .filter((item) => item === true || (item && item.running === true)).length;
+  const resources = stats?.resources || [];
   $("healthyCount").textContent = `${healthy}/${checks.length}`;
   $("healthCaption").textContent = health?.ok ? "All required checks are healthy" : "One or more checks need attention";
-  $("runningCount").textContent = String(running);
-  $("runningCaption").textContent = `Detected in ${health?.mode || selectedMode()} mode`;
+  $("runningCount").textContent = String(resources.length);
+  $("runningCaption").textContent = `Live process/container samples · ${health?.mode || selectedMode()}`;
 
-  const resources = stats?.resources || [];
   const cpu = resources.reduce((total, item) => total + (Number(item.cpu_percent) || 0), 0);
   const memory = resources.reduce((total, item) => total + (Number(item.memory_used_bytes) || 0), 0);
   $("cpuValue").textContent = resources.length ? `${cpu.toFixed(1)}%` : "—";
@@ -242,12 +251,12 @@ function renderStats(stats, health) {
   renderServices(health, stats);
 }
 
-function renderBackups(backups) {
+function renderBackups(backups, directory) {
   const encrypted = (backups || []).filter((backup) => backup.encrypted);
   $("backupCount").textContent = String(encrypted.length);
   const latest = encrypted[0];
   $("latestBackup").textContent = latest ? latest.name : "No encrypted project backups found";
-  $("backupLocation").textContent = "Encrypted database archives · project backup folder";
+  $("backupLocation").textContent = directory || "Project backup folder";
   const list = $("backupList");
   list.replaceChildren();
   encrypted.slice(0, 3).forEach((backup) => {
@@ -274,7 +283,7 @@ function renderOverview(data) {
   $("connection").textContent = activeMode ? (isHealthy ? "Healthy" : "Needs attention") : "Stopped";
   $("connection").className = `pill ${activeMode ? (isHealthy ? "good" : "bad") : "muted"}`;
   renderStats(data?.stats || {}, health);
-  renderBackups(data?.backups);
+  renderBackups(data?.backups, data?.backup_directory);
   updateModeOptions();
 }
 
@@ -296,27 +305,43 @@ async function call(action, service) {
   lock(true);
   const targetMode = operationMode(action);
   message(`${action.charAt(0).toUpperCase()}${action.slice(1)} · ${targetMode} mode…`);
+  let completed = false;
+  let result;
+  const shouldRefresh = action !== "logs" && action !== "overview";
   try {
-    const result = await window.ramaControl.run(action, targetMode, service);
+    result = await window.ramaControl.run(action, targetMode, service);
+    if (result?.canceled) {
+      message("Operation cancelled.");
+      return result;
+    }
+    completed = true;
     if (action === "logs") {
       $("logs").textContent = result.log || result.message || "No log output.";
       message(`Loaded recent ${service} logs.`);
     } else if (action === "backup") {
       message(result.message || "Encrypted backup completed.");
-      renderBackups(await window.ramaControl.run("overview", selectedMode(), "api").then((value) => value.backups));
     } else if (["install", "configure"].includes(action)) {
       message(action === "install" ? "Prerequisite check completed." : "Workspace configuration completed.");
+    } else if (action === "overview") {
+      renderOverview(result);
+      message("Workspace status refreshed.");
+    } else if (action === "restart-service") {
+      message(`${service} restarted.`);
     } else if (action !== "overview") {
       message(`${action.charAt(0).toUpperCase()}${action.slice(1)} completed.`);
     }
-    if (action !== "logs") await refreshOverview();
-    return result;
   } catch (error) {
     message(error.message || String(error), true);
+    completed = true;
   } finally {
     lock(false);
     updateModeOptions();
   }
+  if (completed && shouldRefresh) {
+    try { await refreshOverview(); }
+    catch (error) { message(error.message || String(error), true); }
+  }
+  return result;
 }
 
 async function refreshOverview() {
@@ -333,20 +358,25 @@ async function restoreBackup() {
   if (busy || !projectRoot) return;
   lock(true);
   message("Choose an encrypted backup. Restore requires a validated archive and will keep a rollback database.");
+  let completed = false;
   try {
     const result = await window.ramaControl.restoreBackup(operationMode("restore"));
     if (result.canceled) {
       message("Restore cancelled.");
       return;
     }
+    completed = true;
     message(result.message || "Database restore completed.");
-    await refreshOverview();
   } catch (error) {
     message(error.message || String(error), true);
-    await refreshOverview().catch(() => {});
+    completed = true;
   } finally {
     lock(false);
     updateModeOptions();
+  }
+  if (completed) {
+    try { await refreshOverview(); }
+    catch (error) { message(error.message || String(error), true); }
   }
 }
 
@@ -431,6 +461,6 @@ window.addEventListener("resize", () => {
 
 setInterval(() => {
   if ($("autoRefresh").checked && !busy && projectRoot) {
-    refreshOverview().catch((error) => message(error.message || String(error), true));
+    refresh().catch((error) => message(error.message || String(error), true));
   }
 }, 15000);

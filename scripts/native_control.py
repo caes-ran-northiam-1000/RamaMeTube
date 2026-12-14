@@ -133,6 +133,8 @@ def start_process(service: str, command: list[str], cwd: Path, env: dict[str, st
         "pid": child.pid,
         "pgid": os.getpgid(child.pid),
         "command": " ".join(command),
+        "argv": command,
+        "cwd": str(cwd),
         "started_at": int(time.time()),
     }
     (PIDS / f"{service}.json").write_text(json.dumps(info) + "\n", encoding="utf-8")
@@ -304,12 +306,13 @@ def dashboard_stats(mode: str) -> dict[str, Any]:
         resources = process_stats()
         source = "native processes"
     else:
+        local_resources = process_stats() if mode == "hybrid" else []
         containers, error = docker_containers()
         running = [item for item in containers if item["state"] == "running" and item.get("id")]
         if error:
-            resources, unavailable = [], error
+            resources, unavailable = local_resources, error
         elif not running:
-            resources, unavailable = [], "No running project containers."
+            resources, unavailable = local_resources, "No running project containers."
         else:
             result = run(
                 ["docker", "stats", "--no-stream", "--format", "{{json .}}",
@@ -320,13 +323,14 @@ def dashboard_stats(mode: str) -> dict[str, Any]:
                 timeout=30,
             )
             if result.returncode:
-                resources = []
+                resources = local_resources
                 unavailable = (result.stderr or result.stdout or "Docker resource metrics are unavailable.").strip()
             else:
-                resources = parse_docker_stats(result.stdout or "", running)
-                if not resources:
+                container_resources = parse_docker_stats(result.stdout or "", running)
+                resources = local_resources + container_resources
+                if not container_resources:
                     unavailable = "Docker returned no resource samples."
-        source = "Docker containers"
+        source = "native processes + Docker containers" if mode == "hybrid" else "Docker containers"
     return {
         "updated_at": int(time.time()),
         "source": source,
@@ -389,6 +393,7 @@ def create_database_backup(mode: str) -> dict[str, Any]:
     if not env.get("AGE_RECIPIENT") and not env.get("GPG_PASSPHRASE_FILE"):
         raise RuntimeError("Encrypted backup requires AGE_RECIPIENT or GPG_PASSPHRASE_FILE. No unencrypted backup was created.")
     env["BACKUP_DIR"] = str(backup_directory())
+    env["SKIP_RETENTION"] = "yes"
     result = run(
         ["bash", str(ROOT / "infra" / "backup" / "backup.sh")],
         cwd=ROOT,
@@ -592,6 +597,7 @@ def overview(mode: str) -> dict[str, Any]:
         "health": health_data,
         "stats": dashboard_stats(observed_mode),
         "backups": list_backups(),
+        "backup_directory": str(backup_directory()),
     }
 
 def wait_for_infrastructure(mode: str) -> None:
@@ -632,8 +638,99 @@ def prepare_frontend(env: dict[str, str]) -> None:
     if not (FRONTEND / "node_modules").exists():
         run(["npm", "ci", "--no-audit", "--no-fund"], cwd=FRONTEND, env=env, timeout=1800)
 
+def app_commands(python: Path) -> dict[str, list[str]]:
+    return {
+        "api": [str(python), "-m", "uvicorn", *COMMANDS["api"][1:]],
+        "worker": [str(python), "-m", "celery", *COMMANDS["worker"][1:]],
+        "beat": [str(python), "-m", "celery", *COMMANDS["beat"][1:]],
+        "web": COMMANDS["web"],
+    }
+
 def stop_app_services() -> list[dict[str, Any]]:
     return [stop_process(service) for service in ("web", "beat", "worker", "api")]
+
+def restart_service(mode: str, service: str) -> dict[str, Any]:
+    if service not in set(APP_SERVICES) | set(INFRA_SERVICES):
+        raise RuntimeError("Select an application or infrastructure service to restart.")
+    if mode == "docker":
+        docker_compose("restart", service)
+        deadline = time.time() + 60
+        while time.time() < deadline:
+            current = health_docker()
+            status = current["services"].get(service, {})
+            endpoint_ok = (
+                current["services"].get("api_http") if service == "api"
+                else current["services"].get("frontend_http") if service == "web"
+                else True
+            )
+            if status.get("running") and endpoint_ok:
+                return {"service": service, "mode": mode, "restarted": True, "health": current}
+            time.sleep(1)
+        raise RuntimeError(f"{service} did not become healthy after restart.")
+
+    if service in INFRA_SERVICES:
+        if mode == "hybrid":
+            docker_compose("restart", service)
+            deadline = time.time() + 60
+            while time.time() < deadline:
+                healthy = (
+                    http_check("http://127.0.0.1:9000/minio/health/live") if service == "minio"
+                    else tcp_check(5432 if service == "postgres" else 6379)
+                )
+                if healthy:
+                    return {"service": service, "mode": mode, "restarted": True}
+                time.sleep(1)
+            raise RuntimeError(f"{service} did not become available after restart.")
+        if service == "minio":
+            raise RuntimeError("Native mode uses local file storage; there is no MinIO service to restart.")
+        brew = shutil.which("brew", path=host_env()["PATH"])
+        if not brew:
+            raise RuntimeError("Homebrew is required to restart native data services.")
+        package = "postgresql@16" if service == "postgres" else "redis"
+        run([brew, "services", "restart", package], capture=True, timeout=90)
+        port = 5432 if service == "postgres" else 6379
+        deadline = time.time() + 60
+        while time.time() < deadline:
+            if tcp_check(port):
+                return {"service": service, "mode": mode, "restarted": True}
+            time.sleep(1)
+        raise RuntimeError(f"{service} did not become available after restart.")
+
+    info = read_pid(service)
+    if not info or not process_alive(
+        int(info.get("pid", -1)),
+        str(info.get("command", "")),
+        int(info["pgid"]) if info.get("pgid") is not None else None,
+    ):
+        raise RuntimeError(f"{service} is not running as a managed native process.")
+    python = BACKEND / ".venv" / "bin" / "python"
+    if service != "web" and not python.is_file():
+        raise RuntimeError("The backend virtual environment is missing; configure the workspace first.")
+    command = app_commands(python)[service]
+    cwd = FRONTEND if service == "web" else BACKEND
+    env = host_env()
+    env.update(load_env())
+    stop_process(service)
+    started = start_process(service, command, cwd, env)
+    deadline = time.time() + 60
+    while time.time() < deadline:
+        current = read_pid(service)
+        alive = bool(
+            current and process_alive(
+                int(current.get("pid", -1)),
+                str(current.get("command", "")),
+                int(current["pgid"]) if current.get("pgid") is not None else None,
+            )
+        )
+        endpoint_ok = (
+            http_check("http://127.0.0.1:8000/health") if service == "api"
+            else http_check("http://127.0.0.1:7000") if service == "web"
+            else True
+        )
+        if alive and endpoint_ok:
+            return {"service": service, "mode": mode, "restarted": True, "pid": started["pid"]}
+        time.sleep(1)
+    raise RuntimeError(f"{service} did not become available after restart; inspect its logs.")
 
 def start_app_services(mode: str) -> dict[str, Any]:
     require_macos()
@@ -656,12 +753,7 @@ def start_app_services(mode: str) -> dict[str, Any]:
     python = prepare_python(env)
     prepare_frontend(env)
     run([str(python), "-m", "alembic", "upgrade", "head"], cwd=BACKEND, env=env, timeout=300)
-    commands = {
-        "api": [str(python), "-m", "uvicorn", *COMMANDS["api"][1:]],
-        "worker": [str(python), "-m", "celery", *COMMANDS["worker"][1:]],
-        "beat": [str(python), "-m", "celery", *COMMANDS["beat"][1:]],
-        "web": COMMANDS["web"],
-    }
+    commands = app_commands(python)
     started = []
     try:
         for service in APP_SERVICES:
@@ -776,8 +868,13 @@ def wait_for_docker_health(timeout: int = 90) -> dict[str, Any]:
 def redact_log(value: str) -> str:
     value = re.sub(r"(?i)\bBearer\s+\S+", "Bearer [REDACTED]", value)
     value = re.sub(
-        r"(?i)\b(password|passphrase|secret|token|api[_-]?key|authorization)(\s*[:=]\s*)(\"[^\"]*\"|'[^']*'|[^\s,;]+)",
+        r"(?i)\b([A-Z0-9_.-]*(?:PASSWORD|PASSWD|PASSPHRASE|SECRET|TOKEN|API[_-]?KEY|ACCESS[_-]?KEY|AUTHORIZATION|JWT)[A-Z0-9_.-]*)(\s*[:=]\s*)(\"[^\"]*\"|'[^']*'|[^\s,;]+)",
         r"\1\2[REDACTED]",
+        value,
+    )
+    value = re.sub(
+        r"(?i)([?&](?:X-Amz-Signature|X-Amz-Credential|token|access_token|refresh_token)=)[^&\s]+",
+        r"\1[REDACTED]",
         value,
     )
     return re.sub(
@@ -811,7 +908,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "action",
-        choices=("install", "configure", "start", "stop", "restart", "status", "overview", "logs", "backup", "restore"),
+        choices=("install", "configure", "start", "stop", "restart", "restart-service",
+                 "status", "overview", "logs", "backup", "restore"),
     )
     parser.add_argument("--mode", choices=("native", "hybrid", "docker"), default="hybrid")
     parser.add_argument("--service", default="api")
@@ -828,6 +926,8 @@ def main() -> None:
             if not args.backup:
                 raise RuntimeError("Choose an encrypted database backup to restore.")
             result = restore_database_backup(args.mode, args.backup)
+        elif args.action == "restart-service":
+            result = restart_service(args.mode, args.service)
         elif args.action == "install":
             if args.mode == "docker":
                 docker_compose("version", capture=True)

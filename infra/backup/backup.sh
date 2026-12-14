@@ -11,6 +11,7 @@
 #   AGE_RECIPIENT         age public key (age1...). Preferred.
 #   GPG_PASSPHRASE_FILE   alternative: file with a passphrase (symmetric gpg)
 #   RETENTION_DAYS        default: 14
+#   SKIP_RETENTION        yes|no, default: no
 #   MIRROR_MEDIA          yes|no, default: no
 #                         Media mirror is written UNENCRYPTED. Enable only if the
 #                         backup disk is itself encrypted.
@@ -80,7 +81,11 @@ if [[ "$MIRROR_MEDIA" == "yes" ]]; then
 fi
 
 # 3. Retention --------------------------------------------------------------
-log "Removing database backups older than $RETENTION_DAYS days"
-find "$db_dir" -type f -name 'db-*.sql.gz.*' -mtime +"$RETENTION_DAYS" -print -delete
+if [[ "${SKIP_RETENTION:-no}" == "yes" ]]; then
+    log "Skipping backup retention cleanup (SKIP_RETENTION=yes)"
+else
+    log "Removing database backups older than $RETENTION_DAYS days"
+    find "$db_dir" -type f -name 'db-*.sql.gz.*' -mtime +"$RETENTION_DAYS" -print -delete
+fi
 
 log "Backup complete"

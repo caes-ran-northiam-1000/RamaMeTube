@@ -26,7 +26,7 @@ function validateProject(root) {
 }
 
 function runController(action, mode, service, options = {}) {
-  const validActions = ["install", "configure", "start", "stop", "restart", "status", "overview", "logs", "backup", "restore"];
+  const validActions = ["install", "configure", "start", "stop", "restart", "restart-service", "status", "overview", "logs", "backup", "restore"];
   const validServices = ["api", "worker", "beat", "web", "postgres", "redis", "minio", "controller"];
   if (!validActions.includes(action) || !MODES.includes(mode) || !validServices.includes(service)) {
     throw new Error("Unsupported control-center action.");
@@ -34,7 +34,7 @@ function runController(action, mode, service, options = {}) {
   const target = validateProject(projectRoot());
   const python = process.env.RAMAMETUBE_PYTHON || "python3";
   const args = [target.script, action, "--mode", mode];
-  if (action === "logs") args.push("--service", service);
+  if (action === "logs" || action === "restart-service") args.push("--service", service);
   if (action === "restore") {
     const backupPath = options.backupPath;
     if (typeof backupPath !== "string" || !path.isAbsolute(backupPath)) {
@@ -103,6 +103,18 @@ app.whenReady().then(() => {
   });
   ipcMain.handle("control:run", async (_event, payload) => {
     if (!payload || typeof payload.action !== "string") throw new Error("Invalid control request.");
+    if (payload.action === "restart-service" && ["postgres", "redis", "minio"].includes(payload.service)) {
+      const confirmation = await dialog.showMessageBox(windowRef, {
+        type: "warning",
+        buttons: ["Cancel", "Restart service"],
+        defaultId: 0,
+        cancelId: 0,
+        title: `Restart ${payload.service}?`,
+        message: "This briefly interrupts a shared data service.",
+        detail: "Existing databases, queues and media volumes are retained. The API or background workers may reconnect after the service returns."
+      });
+      if (confirmation.response !== 1) return { canceled: true };
+    }
     return runController(payload.action, payload.mode || "hybrid", payload.service || "api");
   });
   ipcMain.handle("backup:restore", async (_event, mode) => {
