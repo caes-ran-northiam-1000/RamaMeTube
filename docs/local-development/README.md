@@ -21,7 +21,7 @@ make dev      # Start all services with live reload
 ```
 
 Then open:
-- App: http://localhost:7000
+- App: http://127.0.0.1:7000
 - API docs: http://localhost:8000/docs
 - MinIO console: http://localhost:9001
 

@@ -86,8 +86,11 @@ app.whenReady().then(() => {
   ipcMain.handle("link:open", async (_event, url) => {
     const allowed = new Set([
       "http://localhost:7000",
+      "http://127.0.0.1:7000",
       "http://localhost:8000/docs",
-      "http://localhost:9001"
+      "http://127.0.0.1:8000/docs",
+      "http://localhost:9001",
+      "http://127.0.0.1:9001"
     ]);
     if (!allowed.has(url)) throw new Error("Only local RamaMeTube service URLs can be opened.");
     await shell.openExternal(url);

@@ -48,8 +48,10 @@ def _validate_rules(rules) -> dict:
     return rules
 
 
-def _smart_stmt(user: User, rules: dict):
+def _smart_stmt(user: User, rules: dict | None):
     """Translate a smart collection's rules into one query. Rules combine with AND."""
+    if rules is None:
+        raise AppError("Smart collection rules are missing")
     stmt = select(Video).where(
         Video.user_id == user.id,
         Video.deleted_at.is_(None),
@@ -304,11 +306,12 @@ def set_members(
                 )
                 start = 0
             else:
-                start = db.scalar(
+                last_position = db.scalar(
                     select(func.coalesce(func.max(collection_videos.c.position), -1)).where(
                         collection_videos.c.collection_id == c.id
                     )
-                ) + 1
+                )
+                start = (last_position if last_position is not None else -1) + 1
             for offset, video in enumerate(new_videos):
                 db.execute(
                     insert(collection_videos).values(

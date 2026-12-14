@@ -9,6 +9,7 @@ import { feedApi } from "../api/feed";
 import { ContinueWatching } from "../components/feed/ContinueWatching";
 import type { CardData } from "../components/feed/VideoCard";
 import { FeedGrid } from "../components/feed/FeedGrid";
+import { VideoGrid } from "../components/feed/VideoGrid";
 import { ModeTabs } from "../components/common/ModeTabs";
 import { EmptyState } from "../components/common/EmptyState";
 import { Spinner } from "../components/common/Spinner";
@@ -106,7 +107,7 @@ export default function HomePage() {
               <p className="section-subtitle">{recommendationsColdStart ? "As you watch and organise videos, suggestions will become more personal." : "Suggestions shaped by the topics and videos you return to."}</p>
             </div>
           </div>
-          <FeedGrid items={recommended} />
+          <VideoGrid items={recommended} />
         </section>
       )}
 

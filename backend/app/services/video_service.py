@@ -1,3 +1,4 @@
+import shutil
 import subprocess
 import tempfile
 from datetime import UTC, datetime
@@ -76,7 +77,7 @@ def _detail(db: Session, user: User, video: Video) -> dict:
         recorded_at=video.recorded_at,
         renditions=[RenditionOut.model_validate(r) for r in renditions],
         tags=tags,
-        watch_position_seconds=resume,
+        watch_position_seconds=float(resume) if resume is not None else None,
     ).model_dump(mode="json")
 
 
@@ -169,7 +170,7 @@ def save_progress(
         return
 
     if duration and video.duration_seconds is None:
-        video.duration_seconds = Decimal(str(round(duration, 3)))
+        video.duration_seconds = round(duration, 3)
 
     total = float(video.duration_seconds) if video.duration_seconds else 0.0
     pos = max(position, 0.0)
@@ -252,12 +253,15 @@ def capture_frame(db: Session, user: User, video_id: str, seconds: float) -> byt
         else "mp4"
     )
     key = paths.original_key(user.public_id, video.public_id, ext)
+    ffmpeg_path = shutil.which("ffmpeg")
+    if ffmpeg_path is None:
+        raise AppError("Frame capture is unavailable because ffmpeg is not installed")
     with tempfile.TemporaryDirectory(prefix="rmt-frame-") as tmp:
         source = Path(tmp) / f"source.{ext}"
         get_storage().get_file(key, source)
-        proc = subprocess.run(
+        proc = subprocess.run(  # noqa: S603 -- fixed argv, never passed through a shell
             [
-                "ffmpeg", "-hide_banner", "-loglevel", "error", "-ss", f"{seconds:.3f}",
+                ffmpeg_path, "-hide_banner", "-loglevel", "error", "-ss", f"{seconds:.3f}",
                 "-i", str(source), "-frames:v", "1", "-f", "image2", "-c:v", "mjpeg", "pipe:1",
             ],
             capture_output=True,
@@ -376,6 +380,8 @@ def suggest_tags(db: Session, user: User, video_id: str) -> dict:
 
     items = [
         {"name": name, "reason": reasons[name], "score": round(score, 2)}
-        for name, score in sorted(scores.items(), key=lambda entry: (-entry[1], entry[0].casefold()))[:10]
+        for name, score in sorted(
+            scores.items(), key=lambda entry: (-entry[1], entry[0].casefold())
+        )[:10]
     ]
     return {"items": items, "based_on": "your library"}

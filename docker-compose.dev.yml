@@ -11,9 +11,9 @@
 #   - the nginx edge container is not started (make dev lists services explicitly)
 #
 # Dev URLs
-#   App           http://localhost:7000
-#   API + docs    http://localhost:8000/docs
-#   MinIO console http://localhost:9001
+#   App           http://127.0.0.1:7000
+#   API + docs    http://127.0.0.1:8000/docs
+#   MinIO console http://127.0.0.1:9001
 
 services:
   postgres:
@@ -31,7 +31,7 @@ services:
     environment:
       # The browser fetches HLS segments straight from MinIO in dev,
       # so MinIO must allow the Vite origin.
-      MINIO_API_CORS_ALLOW_ORIGIN: http://localhost:7000
+      MINIO_API_CORS_ALLOW_ORIGIN: http://localhost:7000,http://127.0.0.1:7000
 
   migrate:
     build:
@@ -49,12 +49,12 @@ services:
       ENVIRONMENT: development
       LOG_LEVEL: debug
       API_ROOT_PATH: ""
-      CORS_ORIGINS: http://localhost:7000
-      PUBLIC_BASE_URL: http://localhost:7000
+      CORS_ORIGINS: http://localhost:7000,http://127.0.0.1:7000
+      PUBLIC_BASE_URL: http://127.0.0.1:7000
       ENABLE_DEV_LOGIN: "true"
       DEV_LOGIN_EMAIL: ${DEV_LOGIN_EMAIL:-}
       # No nginx in dev: presigned URLs point directly at MinIO.
-      S3_PUBLIC_URL: http://localhost:9000
+      S3_PUBLIC_URL: http://127.0.0.1:9000
     volumes:
       - ./backend:/app
     ports:
@@ -102,7 +102,7 @@ services:
       target: dev
     command: ["npm", "run", "dev", "--", "--host", "0.0.0.0", "--port", "7000"]
     environment:
-      VITE_API_BASE_URL: http://localhost:8000
+      VITE_API_BASE_URL: http://127.0.0.1:8000
       # Helps file watching on Docker Desktop (macOS/Windows).
       CHOKIDAR_USEPOLLING: "true"
     volumes:

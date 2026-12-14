@@ -1,11 +1,14 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { videosApi } from "../../api/videos";
 import { UpNextPanel } from "../../components/player/UpNextPanel";
 
 vi.mock("../../api/videos", () => ({
-  videosApi: { thumbObjectUrl: vi.fn() },
+  videosApi: {
+    retainThumbObjectUrl: vi.fn(() => Promise.resolve("blob:thumbnail")),
+    releaseThumbObjectUrl: vi.fn(),
+  },
 }));
 
 describe("UpNextPanel", () => {
@@ -29,6 +32,30 @@ describe("UpNextPanel", () => {
     expect(link).toHaveAttribute("href", "/videos/v_next");
     expect(screen.getByText("0:45")).toBeInTheDocument();
     expect(link.querySelector("img")).toHaveAttribute("src", "https://media.example.test/thumb.jpg?signature=test");
-    expect(videosApi.thumbObjectUrl).not.toHaveBeenCalled();
+    expect(videosApi.retainThumbObjectUrl).not.toHaveBeenCalled();
+  });
+
+  it("loads and releases a private thumbnail when no signed URL is supplied", async () => {
+    const view = render(
+      <MemoryRouter>
+        <UpNextPanel
+          items={[{
+            id: "v_private",
+            title: "Private video",
+            duration_seconds: null,
+            is_favorite: false,
+          }]}
+        />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: /Private video/ }).querySelector("img"))
+        .toHaveAttribute("src", "blob:thumbnail");
+    });
+    expect(videosApi.retainThumbObjectUrl).toHaveBeenCalledWith("v_private");
+
+    view.unmount();
+    expect(videosApi.releaseThumbObjectUrl).toHaveBeenCalledWith("v_private");
   });
 });

@@ -60,7 +60,9 @@ Start, check and stop the hybrid stack:
 ./scripts/native-stop.sh hybrid
 ~~~
 
-Open the app at http://localhost:7000, API docs at http://localhost:8000/docs, and MinIO console at http://localhost:9001. Hybrid mode reuses this checkout's existing Compose named volumes; its stop command never deletes them.
+Open the app at http://127.0.0.1:7000, API docs at http://127.0.0.1:8000/docs, and MinIO console at http://127.0.0.1:9001. Hybrid mode reuses this checkout's existing Compose named volumes; its stop command never deletes them.
+
+The development stack supports both `localhost` and IPv4 loopback origins. On macOS, AirPlay Receiver can claim IPv6 `localhost:7000`; use `127.0.0.1` if that address shows an AirPlay/AirTunes response.
 
 The standalone macOS desktop dashboard is documented in [control-center/](control-center/README.md). Build its DMG/ZIP with:
 
@@ -92,7 +94,7 @@ Open the app:
 
 | Service | URL |
 |---|---|
-| RamaMeTube app | http://localhost:7000 |
+| RamaMeTube app | http://127.0.0.1:7000 |
 | API docs (development only) | http://localhost:8000/docs |
 | MinIO console | http://localhost:9001 |
 

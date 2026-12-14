@@ -10,18 +10,31 @@
     "package:dir": "electron-builder --dir"
   },
   "devDependencies": {
-    "electron": "^34.3.0",
-    "electron-builder": "^25.1.8"
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0"
+  },
+  "overrides": {
+    "tar": "8.1.8"
   },
   "build": {
     "appId": "com.ramametube.controlcenter",
     "productName": "RamaMeTube Control Center",
     "asar": true,
-    "files": ["main.cjs", "preload.cjs", "renderer/**/*", "package.json"],
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "renderer/**/*",
+      "package.json"
+    ],
     "mac": {
       "category": "public.app-category.developer-tools",
-      "target": ["dmg", "zip"]
+      "target": [
+        "dmg",
+        "zip"
+      ]
     },
-    "directories": { "output": "release" }
+    "directories": {
+      "output": "release"
+    }
   }
 }

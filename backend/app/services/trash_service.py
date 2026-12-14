@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -11,7 +11,7 @@ from app.models.video import Video
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def move_to_trash(db: Session, user: User, video_id: str) -> None:
@@ -28,18 +28,18 @@ def list_deleted(db: Session, user: User) -> dict:
         .where(Video.user_id == user.id, Video.deleted_at.is_not(None))
         .order_by(Video.deleted_at.desc())
     ).all()
-    return {
-        "items": [
-            {
-                "video_id": v.public_id,
-                "title": v.title,
-                "size_bytes": v.size_bytes,
-                "deleted_at": v.deleted_at.isoformat(),
-                "purge_after": v.purge_after.isoformat() if v.purge_after else None,
-            }
-            for v in rows
-        ]
-    }
+    items = []
+    for video in rows:
+        if video.deleted_at is None:
+            raise RuntimeError("Trash query returned a video without a deletion timestamp")
+        items.append({
+            "video_id": video.public_id,
+            "title": video.title,
+            "size_bytes": video.size_bytes,
+            "deleted_at": video.deleted_at.isoformat(),
+            "purge_after": video.purge_after.isoformat() if video.purge_after else None,
+        })
+    return {"items": items}
 
 
 def queue_empty(db: Session, user: User) -> dict:

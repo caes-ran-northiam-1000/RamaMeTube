@@ -20,7 +20,7 @@ Run these commands from the repository root on macOS:
     ./scripts/native-start.sh hybrid
     ./scripts/native-health.sh hybrid
 
-Open http://localhost:7000. API documentation is at http://localhost:8000/docs; MinIO's console is at http://localhost:9001.
+Open http://127.0.0.1:7000. API documentation is at http://127.0.0.1:8000/docs; MinIO's console is at http://127.0.0.1:9001.
 
 The first start creates or updates the private .env file, installs backend dependencies into backend/.venv, installs frontend dependencies, applies Alembic migrations and starts API, worker, scheduler and frontend processes. The process records and logs are kept under .ramametube-dev/.
 
@@ -54,7 +54,7 @@ Or use the lifecycle wrappers:
     ./scripts/native-health.sh docker
     ./scripts/native-stop.sh docker
 
-The app is exposed at http://localhost:7000. Compose binds development service ports to loopback so database/cache/media ports are not exposed to the local network.
+The app is exposed at http://127.0.0.1:7000. Compose binds development service ports to loopback so database/cache/media ports are not exposed to the local network. On macOS, AirPlay Receiver can occupy IPv6 `localhost:7000`; the IPv4 loopback URL avoids that conflict.
 
 ## Environment and secrets
 

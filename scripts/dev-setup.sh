@@ -67,9 +67,9 @@ cat <<'EOF'
 
 RamaMETube dev stack is running.
 
-  App            http://localhost:7000
-  API + docs     http://localhost:8000/docs
-  MinIO console  http://localhost:9001
+  App            http://127.0.0.1:7000
+  API + docs     http://127.0.0.1:8000/docs
+  MinIO console  http://127.0.0.1:9001
 
 Next steps:
   make admin     create an administrative user

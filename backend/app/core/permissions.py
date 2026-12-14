@@ -1,5 +1,4 @@
 import uuid
-from typing import TypeVar
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -7,10 +6,8 @@ from sqlalchemy.orm import Session
 from app.core.errors import NotFound
 from app.models.user import User
 
-T = TypeVar("T")
 
-
-def get_owned(
+def get_owned[T](
     db: Session,
     model: type[T],
     user: User,
@@ -19,16 +16,19 @@ def get_owned(
     include_deleted: bool = False,
 ) -> T:
     """Fetch a public-id row owned by the current user; foreign rows return the same 404."""
-    stmt = select(model).where(model.public_id == public_id, model.user_id == user.id)
+    stmt = select(model).where(  # type: ignore[attr-defined]
+        model.public_id == public_id,  # type: ignore[attr-defined]
+        model.user_id == user.id,  # type: ignore[attr-defined]
+    )
     if not include_deleted and hasattr(model, "deleted_at"):
-        stmt = stmt.where(model.deleted_at.is_(None))
+        stmt = stmt.where(model.deleted_at.is_(None))  # type: ignore[attr-defined]
     row = db.scalar(stmt)
     if row is None:
         raise NotFound(f"{model.__name__} not found")
     return row
 
 
-def get_owned_by_id(
+def get_owned_by_id[T](
     db: Session,
     model: type[T],
     user: User,
@@ -41,9 +41,12 @@ def get_owned_by_id(
         parsed_id = uuid.UUID(str(object_id))
     except (TypeError, ValueError, AttributeError) as exc:
         raise NotFound(f"{model.__name__} not found") from exc
-    stmt = select(model).where(model.id == parsed_id, model.user_id == user.id)
+    stmt = select(model).where(  # type: ignore[attr-defined]
+        model.id == parsed_id,  # type: ignore[attr-defined]
+        model.user_id == user.id,  # type: ignore[attr-defined]
+    )
     if not include_deleted and hasattr(model, "deleted_at"):
-        stmt = stmt.where(model.deleted_at.is_(None))
+        stmt = stmt.where(model.deleted_at.is_(None))  # type: ignore[attr-defined]
     row = db.scalar(stmt)
     if row is None:
         raise NotFound(f"{model.__name__} not found")

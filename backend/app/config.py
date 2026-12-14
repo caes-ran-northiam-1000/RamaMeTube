@@ -54,7 +54,9 @@ class Settings(BaseSettings):
     allowed_video_extensions: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["mp4", "mov", "mkv", "webm", "avi", "m4v"]
     )
-    transcode_profiles: Annotated[list[str], NoDecode] = Field(default_factory=lambda: ["360p", "720p", "1080p"])
+    transcode_profiles: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: ["360p", "720p", "1080p"]
+    )
     hls_segment_seconds: int = 6
     generate_hover_preview: bool = True
     worker_concurrency: int = 2
@@ -67,7 +69,9 @@ class Settings(BaseSettings):
     watch_progress_save_seconds: int = 10
     share_link_default_days: int = 7
 
-    @field_validator("cors_origins", "allowed_video_extensions", "transcode_profiles", mode="before")
+    @field_validator(
+        "cors_origins", "allowed_video_extensions", "transcode_profiles", mode="before"
+    )
     @classmethod
     def split_csv(cls, value):
         # Accept "a,b,c" from .env as well as real lists.
@@ -86,4 +90,4 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    return Settings()  # type: ignore[call-arg]  # BaseSettings loads required fields from the environment.

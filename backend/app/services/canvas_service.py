@@ -1,9 +1,10 @@
 import asyncio
+import shutil
 import subprocess
 import tempfile
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
-from datetime import datetime, timezone
 
 from fastapi import UploadFile
 from sqlalchemy import func, insert, select
@@ -32,7 +33,7 @@ KIND_TO_TYPE = {
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _owned_artefact(db: Session, user: User, artefact_id: str) -> Artefact:
@@ -84,7 +85,11 @@ def _serialize(db: Session, artefact: Artefact, user: User) -> dict:
         title=artefact.title,
         body=artefact.body,
         data=artefact.data,
-        timestamp_seconds=artefact.timestamp_seconds,
+        timestamp_seconds=(
+            float(artefact.timestamp_seconds)
+            if artefact.timestamp_seconds is not None
+            else None
+        ),
         color=artefact.color,
         pinned=artefact.pinned,
         position=artefact.position,
@@ -122,7 +127,9 @@ def create(db: Session, user: User, video_id: str, data: dict) -> dict:
     video = get_owned(db, Video, user, video_id)
     kind = data["kind"]
     next_position = db.scalar(
-        select(func.coalesce(func.max(Artefact.position), -1) + 1).where(Artefact.video_id == video.id)
+        select(func.coalesce(func.max(Artefact.position), -1) + 1).where(
+            Artefact.video_id == video.id
+        )
     )
     artefact = Artefact(
         user_id=user.id,
@@ -144,13 +151,18 @@ def create(db: Session, user: User, video_id: str, data: dict) -> dict:
 
 def _capture_frame_jpeg(source_path: str, seconds: float) -> bytes:
     # Server-side processing reads from a private temporary file, not the public media hostname.
+    ffmpeg_path = shutil.which("ffmpeg")
+    if ffmpeg_path is None:
+        raise AppError("Frame capture is unavailable because ffmpeg is not installed")
     cmd = [
-        "ffmpeg", "-hide_banner", "-loglevel", "error",
+        ffmpeg_path, "-hide_banner", "-loglevel", "error",
         "-ss", f"{seconds:.3f}", "-i", source_path,
         "-frames:v", "1", "-vf", "scale=1280:-2",
         "-f", "image2", "-c:v", "mjpeg", "pipe:1",
     ]
-    proc = subprocess.run(cmd, capture_output=True, timeout=60)
+    proc = subprocess.run(  # noqa: S603 -- fixed argv, never passed through a shell
+        cmd, capture_output=True, timeout=60
+    )
     if proc.returncode != 0 or not proc.stdout:
         raise AppError("Could not capture that frame")
     return proc.stdout
@@ -184,10 +196,14 @@ async def create_photo_card(
     else:
         if video.status.value != "ready":
             raise AppError("Video is still processing")
-        original_key = paths.original_key(user.public_id, video.public_id, _ext(video.original_filename))
+        original_key = paths.original_key(
+            user.public_id, video.public_id, _ext(video.original_filename)
+        )
         with tempfile.TemporaryDirectory(prefix="rmt-canvas-frame-") as tmp:
             source = Path(tmp) / f"source.{_ext(video.original_filename)}"
             await asyncio.to_thread(storage.get_file, original_key, source)
+            if timestamp_seconds is None:
+                raise AppError("A frame timestamp is required")
             body = await asyncio.to_thread(_capture_frame_jpeg, str(source), timestamp_seconds)
         ext, content_type = "jpg", "image/jpeg"
 
@@ -195,7 +211,9 @@ async def create_photo_card(
     storage.put_bytes(image_key, body, content_type=content_type)
 
     next_position = db.scalar(
-        select(func.coalesce(func.max(Artefact.position), -1) + 1).where(Artefact.video_id == video.id)
+        select(func.coalesce(func.max(Artefact.position), -1) + 1).where(
+            Artefact.video_id == video.id
+        )
     )
     artefact = Artefact(
         id=artefact_id,
@@ -245,7 +263,11 @@ def export_for_video(db: Session, user: User, video_id: str, fmt: str) -> str:
     video = get_owned(db, Video, user, video_id)
     items = db.scalars(
         select(Artefact)
-        .where(Artefact.video_id == video.id, Artefact.user_id == user.id, Artefact.deleted_at.is_(None))
+        .where(
+            Artefact.video_id == video.id,
+            Artefact.user_id == user.id,
+            Artefact.deleted_at.is_(None),
+        )
         .order_by(Artefact.timestamp_seconds.nulls_last(), Artefact.position)
     ).all()
 
@@ -255,7 +277,8 @@ def export_for_video(db: Session, user: User, video_id: str, fmt: str) -> str:
         if a.timestamp_seconds is not None:
             total = int(a.timestamp_seconds)
             stamp = f" [{total // 60:02d}:{total % 60:02d}]"
-        lines.append(f"## {a.artefact_type.value.replace('_', ' ').title()}{stamp} {a.title}".rstrip())
+        heading = f"## {a.artefact_type.value.replace('_', ' ').title()}{stamp} {a.title}"
+        lines.append(heading.rstrip())
         lines.append("")
         if a.body:
             lines.append(a.body)

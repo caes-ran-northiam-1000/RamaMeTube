@@ -38,7 +38,7 @@ function Recommendation({ item }: { item: CardData }) {
     let cancelled = false;
     setThumbnail(null);
     setThumbnailFailed(false);
-    videosApi.thumbObjectUrl(item.id)
+    videosApi.retainThumbObjectUrl(item.id)
       .then((url) => {
         if (!cancelled) setThumbnail(url);
       })
@@ -47,6 +47,7 @@ function Recommendation({ item }: { item: CardData }) {
       });
     return () => {
       cancelled = true;
+      videosApi.releaseThumbObjectUrl(item.id);
     };
   }, [item.id, item.thumb_url]);
 

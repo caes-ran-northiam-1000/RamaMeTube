@@ -28,4 +28,4 @@ Hybrid and Docker modes require Docker Desktop installed and running. Native mod
 
 The control center runs only allowlisted lifecycle actions in scripts/native_control.py; it does not expose an arbitrary shell terminal. It does not run docker compose down -v, clear storage, drop databases or overwrite the project tree. Stop actions retain Compose named volumes and local media.
 
-Local services are exposed on loopback. Frontend: http://localhost:7000, API docs: http://localhost:8000/docs, optional MinIO console: http://localhost:9001.
+Local services are exposed on loopback. Frontend: http://127.0.0.1:7000, API docs: http://127.0.0.1:8000/docs, optional MinIO console: http://127.0.0.1:9001. On macOS, AirPlay Receiver can occupy IPv6 `localhost:7000`; the IPv4 loopback address avoids that conflict.

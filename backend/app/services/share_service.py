@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -7,7 +7,14 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.core.errors import NotFound, Unauthorized
 from app.core.permissions import get_owned
-from app.core.security import hash_password, hash_token, new_opaque_token, sign_stream_token, verify_password, verify_stream_token
+from app.core.security import (
+    hash_password,
+    hash_token,
+    new_opaque_token,
+    sign_stream_token,
+    verify_password,
+    verify_stream_token,
+)
 from app.models.share_link import ShareLink
 from app.models.user import User
 from app.models.video import Video
@@ -18,7 +25,7 @@ UNLOCK_TTL_SECONDS = 3600
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _lookup(db: Session, token: str) -> ShareLink:
@@ -60,7 +67,14 @@ def list_for_video(db: Session, user: User, video_id: str) -> dict:
     }
 
 
-def create(db: Session, user: User, video_id: str, data: dict, device_id: uuid.UUID | None = None, ip: str | None = None) -> dict:
+def create(
+    db: Session,
+    user: User,
+    video_id: str,
+    data: dict,
+    device_id: uuid.UUID | None = None,
+    ip: str | None = None,
+) -> dict:
     video = get_owned(db, Video, user, video_id)
     raw = new_opaque_token(24)
     days = data.get("expires_in_days")
@@ -87,7 +101,13 @@ def create(db: Session, user: User, video_id: str, data: dict, device_id: uuid.U
     }
 
 
-def revoke(db: Session, user: User, share_id: str, device_id: uuid.UUID | None = None, ip: str | None = None) -> None:
+def revoke(
+    db: Session,
+    user: User,
+    share_id: str,
+    device_id: uuid.UUID | None = None,
+    ip: str | None = None,
+) -> None:
     try:
         sid = uuid.UUID(share_id)
     except ValueError as exc:
@@ -110,6 +130,8 @@ def public_view(db: Session, token: str) -> dict:
     db.commit()
 
     owner = db.get(User, video.user_id)
+    if owner is None:
+        raise NotFound("This link is not available")
     return {
         "title": video.title,
         "duration_seconds": float(video.duration_seconds) if video.duration_seconds else None,

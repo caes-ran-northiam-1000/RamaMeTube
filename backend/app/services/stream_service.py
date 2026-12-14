@@ -103,7 +103,10 @@ def serve_rendition_playlist(db: Session, public_id: str, rendition: str, token:
 
 def _owner_public_id(db: Session, video: Video) -> str:
     from app.models.user import User as UserModel
-    return db.get(UserModel, video.user_id).public_id
+    owner = db.get(UserModel, video.user_id)
+    if owner is None:
+        raise NotFound("Video owner not found")
+    return owner.public_id
 
 
 def signed_thumb_url(

@@ -2,10 +2,10 @@ const $ = (id) => document.getElementById(id);
 let busy = false;
 const mode = () => document.querySelector('input[name="mode"]:checked').value;
 const services = [
-  ["frontend_http", "Frontend", "localhost:7000"],
-  ["api_http", "API", "localhost:8000"],
-  ["postgres_tcp", "PostgreSQL", "localhost:5432"],
-  ["redis_tcp", "Redis", "localhost:6379"],
+  ["frontend_http", "Frontend", "127.0.0.1:7000"],
+  ["api_http", "API", "127.0.0.1:8000"],
+  ["postgres_tcp", "PostgreSQL", "127.0.0.1:5432"],
+  ["redis_tcp", "Redis", "127.0.0.1:6379"],
   ["minio_http", "Media storage", "MinIO / local files"],
   ["worker", "Worker", "Celery processing"],
   ["beat", "Scheduler", "Celery beat"]

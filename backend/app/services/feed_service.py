@@ -46,12 +46,12 @@ def page(
     elif mode == "unwatched":
         stmt = stmt.where((WatchState.completed.is_(None)) | (WatchState.completed.is_(False)))
 
-    rows = db.execute(stmt).all()
+    rows = list(db.execute(stmt).all())
 
     if mode == "shuffle":
-        if seed is None:
-            seed = secrets.randbelow(2**31)
-        rows.sort(key=lambda row: _shuffle_key(seed, row[0].public_id))
+        shuffle_seed = seed if seed is not None else secrets.randbelow(2**31)
+        seed = shuffle_seed
+        rows.sort(key=lambda row: _shuffle_key(shuffle_seed, row[0].public_id))
     else:
         seed = None
         # Newest first for every non-shuffle mode.
@@ -64,12 +64,16 @@ def page(
         FeedItemOut(
             video_id=video.public_id,
             title=video.title,
-            duration_seconds=float(video.duration_seconds) if video.duration_seconds is not None else None,
+            duration_seconds=(
+                float(video.duration_seconds) if video.duration_seconds is not None else None
+            ),
             is_favorite=video.is_favorite,
             watch_percent=float(percent) if percent is not None else None,
-            thumb_url=stream_service.signed_thumb_url(db, user, video.public_id, already_owned=video),
+            thumb_url=stream_service.signed_thumb_url(
+                db, user, video.public_id, already_owned=video
+            ),
             thumb_path=f"/videos/{video.public_id}/thumb",
-        ).model_dump(mode="json")
+        )
         for video, percent, _completed in window
     ]
 
@@ -154,7 +158,11 @@ def recommendations(db: Session, user: User, limit: int = 12) -> dict:
             {
                 "video_id": video.public_id,
                 "title": video.title,
-                "duration_seconds": float(video.duration_seconds) if video.duration_seconds is not None else None,
+                "duration_seconds": (
+                    float(video.duration_seconds)
+                    if video.duration_seconds is not None
+                    else None
+                ),
                 "is_favorite": video.is_favorite,
                 "watch_percent": None,
                 "thumb_url": stream_service.signed_thumb_url(

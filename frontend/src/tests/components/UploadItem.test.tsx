@@ -29,6 +29,10 @@ function renderUpload(item: UploadItemData, onPause = vi.fn(), onResume = vi.fn(
             onResume={onResume}
             onChooseFile={onChooseFile}
             onCancel={vi.fn()}
+            onMoveUp={vi.fn()}
+            onMoveDown={vi.fn()}
+            canMoveUp={false}
+            canMoveDown={false}
           />
         </ul>
       </MemoryRouter>,

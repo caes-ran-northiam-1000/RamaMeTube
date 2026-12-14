@@ -1,4 +1,4 @@
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -18,8 +18,8 @@ def usage(db: Session, user: User) -> dict:
         .join(Video, Video.id == VideoRendition.video_id)
         .where(Video.user_id == user.id, Video.deleted_at.is_(None))
     )
-    originals_bytes = int(originals)
-    transcodes_bytes = int(transcodes)
+    originals_bytes = int(originals or 0)
+    transcodes_bytes = int(transcodes or 0)
     used = user.used_bytes
     quota = user.quota_bytes
     USER_QUOTA_USAGE.labels(user_id=user.public_id).set(used / quota if quota else 0.0)
@@ -57,7 +57,7 @@ def queue_delete_transcodes(db: Session, user: User) -> dict:
     video_ids = list({str(vid) for vid, _ in rows})
 
     db.execute(
-        VideoRendition.__table__.delete().where(
+        delete(VideoRendition).where(
             VideoRendition.video_id.in_([vid for vid in {r[0] for r in rows}])
         )
     )

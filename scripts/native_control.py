@@ -186,7 +186,7 @@ def install_native(mode: str) -> dict[str, Any]:
 
 def configure(mode: str) -> dict[str, Any]:
     run([sys.executable, str(SCRIPTS / "native_configure.py"), "--mode", mode])
-    return {"mode": mode, "configured": True, "frontend": "http://localhost:7000"}
+    return {"mode": mode, "configured": True, "frontend": "http://127.0.0.1:7000"}
 
 def http_check(url: str) -> bool:
     try:
@@ -330,8 +330,8 @@ def health(mode: str) -> dict[str, Any]:
         for key in required
     )
     return {"mode": mode, "ok": ok, "services": services,
-            "urls": {"app": "http://localhost:7000", "api_docs": "http://localhost:8000/docs",
-                     "minio_console": "http://localhost:9001" if mode == "hybrid" else None}}
+            "urls": {"app": "http://127.0.0.1:7000", "api_docs": "http://127.0.0.1:8000/docs",
+                     "minio_console": "http://127.0.0.1:9001" if mode == "hybrid" else None}}
 
 def health_docker() -> dict[str, Any]:
     result = docker_compose("ps", "--format", "json", check=False, capture=True)
