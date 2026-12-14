@@ -460,3 +460,15 @@ kbd {
 .storage-dot { width: 8px; height: 8px; border-radius: 50%; }
 .storage-footnote { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; color: var(--muted); font-size: 9px; }
 .storage-warning { margin: 0; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--warning) 12%, var(--surface)); color: var(--text); font-size: 10px; }
+
+
+.security-activity header h2 { margin: 0; }
+.security-activity header p { margin: 5px 0 0; font-size: 10px; }
+.security-activity-list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.security-activity-list li { display: flex; align-items: flex-start; gap: 12px; padding: 11px 2px; border-bottom: 1px solid var(--border); }
+.security-activity-list li:last-child { border-bottom: 0; }
+.security-activity-mark { display: grid; place-items: center; flex: 0 0 26px; width: 26px; height: 26px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); font-size: 22px; line-height: 1; }
+.security-activity-copy { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.security-activity-copy strong { color: var(--text); font-size: 11px; font-weight: 720; text-transform: capitalize; }
+.security-activity-copy time { color: var(--muted); font-size: 9px; }
+.security-activity-note { margin: 0; color: var(--muted); font-size: 9px; }

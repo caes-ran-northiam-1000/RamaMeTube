@@ -1,7 +1,10 @@
 import { request } from "./client";
 import type { Device, ExportJob, Usage } from "../types";
 
+export interface AccountActivity { id: number; action: string; created_at: string; }
+
 export const settingsApi = {
+  activity: (limit = 50) => request<{ items: AccountActivity[] }>("/account/activity", { query: { limit } }),
   usage: () => request<Usage>("/storage/usage"),
 
   deleteTranscodes: () =>

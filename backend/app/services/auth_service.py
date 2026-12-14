@@ -191,6 +191,8 @@ def refresh(db: Session, refresh_token: str) -> dict:
     if reused:
         # An old refresh token was presented again: treat as theft and end this session.
         device.revoked_at = _now()
+        from app.services.audit_service import record
+        record(db, "refresh_token_reuse_blocked", user_id=device.user_id, device_id=device.id)
         db.commit()
         raise Unauthorized("Session revoked. Log in again.")
 
@@ -217,6 +219,8 @@ def logout_device(db: Session, user: User, device_id: uuid.UUID) -> None:
     if device is None:
         raise NotFound("Device not found")
     device.revoked_at = _now()
+    from app.services.audit_service import record
+    record(db, "device_signed_out", user_id=user.id, device_id=device.id)
     db.commit()
 
 
@@ -249,6 +253,8 @@ def change_password(
     if keep_device_id is not None:
         query = query.where(Device.id != keep_device_id)
     db.execute(query.values(revoked_at=_now()))
+    from app.services.audit_service import record
+    record(db, "password_changed", user_id=user.id, device_id=keep_device_id)
     db.commit()
 
 
@@ -334,6 +340,8 @@ def logout_current_device(db: Session, user: User, device: Device) -> None:
     if device.user_id != user.id:
         raise NotFound("Device not found")
     device.revoked_at = _now()
+    from app.services.audit_service import record
+    record(db, "logout", user_id=user.id, device_id=device.id)
     db.commit()
 
 
@@ -343,6 +351,8 @@ def revoke_all_devices(db: Session, user: User) -> None:
         .where(Device.user_id == user.id, Device.revoked_at.is_(None))
         .values(revoked_at=_now())
     )
+    from app.services.audit_service import record
+    record(db, "all_devices_signed_out", user_id=user.id)
     db.commit()
 
 

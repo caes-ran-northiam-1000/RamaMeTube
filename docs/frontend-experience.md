@@ -116,3 +116,8 @@ Uploads are scheduled in the order shown in the queue with at most two files upl
 ## Storage insight
 
 Settings displays the quota total, original-video bytes, generated rendition bytes, and an "other / in progress" remainder derived from the account quota counter. It also shows remaining quota, the maximum size allowed for a single upload and a high-usage warning. Clearing generated files removes streaming renditions only; it does not remove original uploads.
+
+
+## Account security activity
+
+Settings lists account-scoped security events such as sign-ins, failed sign-ins, password changes, two-factor changes and device revocations. The API returns only an event identifier, action key and timestamp. It deliberately omits IP addresses, user-agent strings, session identifiers, tokens and the underlying audit metadata.
