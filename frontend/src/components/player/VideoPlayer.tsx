@@ -4,7 +4,7 @@ import { videosApi, type PlaybackInfo } from "../../api/videos";
 import { usePlayerStore, type LoopRange } from "../../store/playerStore";
 import { useWatchProgress } from "../../hooks/useWatchProgress";
 import { useMediaSession } from "../../hooks/useMediaSession";
-import { loopTarget, qualityLevelIndex } from "../../lib/playerLogic";
+import { loopTarget, playbackRecoveryAction, qualityLevelIndex } from "../../lib/playerLogic";
 import { useKeyboardShortcuts } from "../../hooks/useKeyboardShortcuts";
 import { ProgressBar } from "./ProgressBar";
 import { Controls } from "./Controls";
@@ -78,7 +78,8 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
       hls.on(Hls.Events.ERROR, (_event, data) => {
         if (!data.fatal || !active) return;
 
-        if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRecoveries < 2) {
+        const recoveryAction = playbackRecoveryAction(data.type, networkRecoveries, mediaRecoveries);
+        if (recoveryAction === "retry-network") {
           networkRecoveries += 1;
           setPlaybackNotice("Connection interrupted. Reconnecting stream (" + networkRecoveries + "/2)…");
           if (recoveryTimerRef.current !== null) window.clearTimeout(recoveryTimerRef.current);
@@ -89,7 +90,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
           return;
         }
 
-        if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveries < 2) {
+        if (recoveryAction === "recover-media") {
           mediaRecoveries += 1;
           setPlaybackNotice("Recovering the video decoder (" + mediaRecoveries + "/2)…");
           hls.recoverMediaError();
@@ -180,6 +181,8 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
     else video.pause();
   }, [requestPlay]);
 
+  const pausePlayback = useCallback(() => videoRef.current?.pause(), []);
+
   const seekTo = useCallback((seconds: number) => {
     const video = videoRef.current;
     if (!video) return;
@@ -203,7 +206,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
     duration,
     playbackRate: rate,
     onPlay: requestPlay,
-    onPause: () => videoRef.current?.pause(),
+    onPause: pausePlayback,
     onSeek: seekTo,
   });
 

@@ -40,17 +40,17 @@ describe("useMediaSession", () => {
     const onPlay = vi.fn();
     const onPause = vi.fn();
     const onSeek = vi.fn();
-    const { unmount } = renderHook(() => useMediaSession({
+    const { unmount, rerender } = renderHook((position: number) => useMediaSession({
       videoId: "video-1",
       title: "A quiet morning",
       playing: true,
-      currentTime: 24,
+      currentTime: position,
       duration: 120,
       playbackRate: 1.5,
       onPlay,
       onPause,
       onSeek,
-    }));
+    }), { initialProps: 24 });
 
     expect((session.metadata as unknown as TestMetadata).init).toMatchObject({
       title: "A quiet morning",
@@ -63,6 +63,15 @@ describe("useMediaSession", () => {
       playbackRate: 1.5,
     });
 
+    const registrationsBeforeTimeUpdate = setActionHandler.mock.calls.length;
+    rerender(27);
+    expect(setActionHandler).toHaveBeenCalledTimes(registrationsBeforeTimeUpdate);
+    expect(setPositionState).toHaveBeenLastCalledWith({
+      duration: 120,
+      position: 27,
+      playbackRate: 1.5,
+    });
+
     act(() => {
       actions.get("play")?.({} as MediaSessionActionDetails);
       actions.get("pause")?.({} as MediaSessionActionDetails);
@@ -71,7 +80,7 @@ describe("useMediaSession", () => {
     });
     expect(onPlay).toHaveBeenCalledOnce();
     expect(onPause).toHaveBeenCalledOnce();
-    expect(onSeek).toHaveBeenNthCalledWith(1, 32);
+    expect(onSeek).toHaveBeenNthCalledWith(1, 35);
     expect(onSeek).toHaveBeenNthCalledWith(2, 67);
 
     unmount();

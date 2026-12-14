@@ -28,23 +28,32 @@ export function useMediaSession({
   onSeek,
 }: MediaSessionOptions) {
   const lastPositionRef = useRef(-1);
+  const currentTimeRef = useRef(currentTime);
+  const durationRef = useRef(duration);
+  currentTimeRef.current = currentTime;
+  durationRef.current = duration;
+
+  useEffect(() => {
+    lastPositionRef.current = -1;
+  }, [videoId]);
 
   useEffect(() => {
     if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
-    if (typeof MediaMetadata === "undefined") return;
 
     const session = navigator.mediaSession;
-    session.metadata = new MediaMetadata({
-      title,
-      artist: "RamaMeTube",
-      album: "Personal video library",
-    });
+    if (typeof MediaMetadata !== "undefined") {
+      session.metadata = new MediaMetadata({
+        title,
+        artist: "RamaMeTube",
+        album: "Personal video library",
+      });
+    }
 
     const handlers: Array<[MediaSessionAction, MediaSessionActionHandler]> = [
       ["play", onPlay],
       ["pause", onPause],
-      ["seekbackward", (details) => onSeek(Math.max(0, currentTime - (details.seekOffset ?? 10)))],
-      ["seekforward", (details) => onSeek(Math.min(duration || Number.MAX_SAFE_INTEGER, currentTime + (details.seekOffset ?? 10)))],
+      ["seekbackward", (details) => onSeek(Math.max(0, currentTimeRef.current - (details.seekOffset ?? 10)))],
+      ["seekforward", (details) => onSeek(Math.min(durationRef.current || Number.MAX_SAFE_INTEGER, currentTimeRef.current + (details.seekOffset ?? 10)))],
       ["seekto", (details) => {
         if (typeof details.seekTime === "number" && Number.isFinite(details.seekTime)) {
           onSeek(details.seekTime);
@@ -71,7 +80,7 @@ export function useMediaSession({
       session.metadata = null;
       session.playbackState = "none";
     };
-  }, [videoId, title, currentTime, duration, onPlay, onPause, onSeek]);
+  }, [videoId, title, onPlay, onPause, onSeek]);
 
   useEffect(() => {
     if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
